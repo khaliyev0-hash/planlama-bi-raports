@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Radio, Sparkles } from 'lucide-react';
+import { Radio } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import OpenOrdersPage from './pages/OpenOrdersPage';
 import StoreSalesPage from './pages/StoreSalesPage';
@@ -65,55 +65,47 @@ export default function App() {
             </p>
           </div>
 
-          {/* Wide Animated Neon Stardust & Flowing Sine-Wave Telemetry Strip */}
-          <div className="hidden lg:flex flex-1 max-w-2xl items-center justify-center">
-            <div className="intel-banner-bar w-full h-9 rounded-full px-4 flex items-center justify-between gap-3 text-[11px] font-medium text-slate-200">
-              <span className="inline-flex items-center gap-1.5 text-amber-300 font-bold shrink-0 drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]">
-                <Sparkles className="h-3.5 w-3.5 neon-spark-dot" />
-                Live SQL Engine
-              </span>
+          {/* Full-Width Pure Animated Neon Wave & Stardust Strip (No Text) */}
+          <div className="hidden md:flex flex-1 min-w-0 mx-2 items-center">
+            <div className="intel-banner-bar w-full h-9 rounded-full px-5 flex items-center justify-between gap-3">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-300 neon-spark-dot shadow-[0_0_8px_#FCD34D] shrink-0" />
 
-              {/* Flowing Neon Data Wave SVG */}
+              {/* Full-Width Flowing Neon Data Wave SVG */}
               <div className="flex-1 h-6 flex items-center overflow-hidden">
-                <svg viewBox="0 0 240 24" className="w-full h-full overflow-visible" preserveAspectRatio="none">
+                <svg viewBox="0 0 600 24" className="w-full h-full overflow-visible" preserveAspectRatio="none">
                   <defs>
                     <linearGradient id="topWaveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
                       <stop offset="0%" stopColor="#F59E0B" />
-                      <stop offset="35%" stopColor="#E879F9" />
-                      <stop offset="70%" stopColor="#22D3EE" />
+                      <stop offset="28%" stopColor="#EC4899" />
+                      <stop offset="55%" stopColor="#8B5CF6" />
+                      <stop offset="78%" stopColor="#22D3EE" />
                       <stop offset="100%" stopColor="#10B981" />
                     </linearGradient>
                   </defs>
                   <path
-                    d="M0,12 Q15,3 30,12 T60,12 T90,12 T120,12 T150,12 T180,12 T210,12 T240,12"
+                    d="M0,12 Q25,2 50,12 T100,12 T150,12 T200,12 T250,12 T300,12 T350,12 T400,12 T450,12 T500,12 T550,12 T600,12"
                     fill="none"
                     stroke="url(#topWaveGrad)"
-                    strokeWidth="2"
+                    strokeWidth="2.2"
                     strokeLinecap="round"
                     className="anim-wave-dash"
-                    style={{ filter: 'drop-shadow(0 0 6px rgba(34,211,238,0.75))' }}
+                    style={{ filter: 'drop-shadow(0 0 7px rgba(34,211,238,0.8))' }}
                   />
                   <path
-                    d="M0,12 Q15,21 30,12 T60,12 T90,12 T120,12 T150,12 T180,12 T210,12 T240,12"
+                    d="M0,12 Q25,22 50,12 T100,12 T150,12 T200,12 T250,12 T300,12 T350,12 T400,12 T450,12 T500,12 T550,12 T600,12"
                     fill="none"
                     stroke="#818CF8"
-                    strokeOpacity="0.4"
-                    strokeWidth="1.2"
+                    strokeOpacity="0.45"
+                    strokeWidth="1.3"
                   />
+                  <circle cx="95" cy="7" r="1.8" fill="#FCD34D" className="neon-spark-dot" />
+                  <circle cx="240" cy="17" r="1.6" fill="#E879F9" className="neon-spark-dot" style={{ animationDelay: '0.5s' }} />
+                  <circle cx="385" cy="6" r="1.8" fill="#67E8F9" className="neon-spark-dot" style={{ animationDelay: '1.1s' }} />
+                  <circle cx="515" cy="16" r="1.6" fill="#34D399" className="neon-spark-dot" style={{ animationDelay: '1.6s' }} />
                 </svg>
               </div>
 
-              <span className="flex items-center gap-1.5 shrink-0">
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-300 neon-spark-dot shadow-[0_0_8px_#FCD34D]" />
-                <span className="h-1.5 w-1.5 rounded-full bg-fuchsia-400 neon-spark-dot shadow-[0_0_8px_#E879F9]" style={{ animationDelay: '0.6s' }} />
-                <span className="h-1.5 w-1.5 rounded-full bg-cyan-300 neon-spark-dot shadow-[0_0_8px_#67E8F9]" style={{ animationDelay: '1.2s' }} />
-              </span>
-
-              <span className="font-mono-num text-[10.5px] text-cyan-300 font-bold shrink-0 drop-shadow-[0_0_8px_rgba(34,211,238,0.65)]">
-                {syncStatus?.rowCount
-                  ? `${syncStatus.rowCount.toLocaleString()} aktiv sətir`
-                  : 'SQL · Ltamstore'}
-              </span>
+              <span className="h-1.5 w-1.5 rounded-full bg-cyan-300 neon-spark-dot shadow-[0_0_8px_#67E8F9] shrink-0" style={{ animationDelay: '0.8s' }} />
             </div>
           </div>
 
