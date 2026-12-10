@@ -179,6 +179,57 @@
   animation: starTwinkle 2.4s ease-in-out infinite;
 }
 
+@keyframes radarSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes radarSpinRev {
+  0% { transform: rotate(360deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes eqBounce {
+  0%, 100% { transform: scaleY(0.28); opacity: 0.65; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+
+@keyframes waveShift {
+  0% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -120; }
+}
+
+@keyframes pulseRing {
+  0% { transform: scale(0.82); opacity: 0.75; }
+  70% { transform: scale(1.22); opacity: 0; }
+  100% { transform: scale(1.22); opacity: 0; }
+}
+
+.anim-radar-spin {
+  animation: radarSpin 7s linear infinite;
+  transform-origin: center;
+}
+
+.anim-radar-rev {
+  animation: radarSpinRev 11s linear infinite;
+  transform-origin: center;
+}
+
+.anim-eq-bar {
+  transform-origin: bottom;
+  animation: eqBounce 1.5s ease-in-out infinite;
+}
+
+.anim-wave-dash {
+  stroke-dasharray: 18 12;
+  animation: waveShift 3.2s linear infinite;
+}
+
+.anim-pulse-ring {
+  animation: pulseRing 2.6s ease-out infinite;
+  transform-origin: center;
+}
+
 /* Glowing Sparkline KPI Card */
 .intel-kpi-card {
   position: relative;

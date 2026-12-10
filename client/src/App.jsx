@@ -53,10 +53,11 @@ export default function App() {
       />
 
       <div className="flex-1 min-w-0 h-screen flex flex-col overflow-hidden">
-        {/* Global Intelligence Top Command Bar (matching Tamstore Promo Intelligence) */}
-        <header className="intel-topbar shrink-0 h-[58px] px-5 border-b border-slate-200 bg-white/90 backdrop-blur-md flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-[14px] font-extrabold tracking-wide text-slate-900 uppercase truncate leading-tight">
+        {/* Global Intelligence Top Command Bar with Animated Neon Data Wave */}
+        <header className="intel-topbar relative overflow-hidden shrink-0 h-[58px] px-5 border-b border-slate-200 bg-white/90 backdrop-blur-md flex items-center justify-between gap-4">
+          <div className="min-w-0 shrink-0">
+            <h1 className="text-[14px] font-extrabold tracking-wide text-slate-900 uppercase truncate leading-tight flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-cyan-400 neon-dot-live shadow-[0_0_10px_#22D3EE]" />
               {meta.title}
             </h1>
             <p className="text-[10.5px] text-slate-500 truncate mt-0.5 font-medium">
@@ -64,22 +65,54 @@ export default function App() {
             </p>
           </div>
 
-          {/* Center Dynamic Stardust & Neon Light Telemetry Capsule */}
-          <div className="hidden xl:flex flex-1 max-w-xl items-center justify-center">
-            <div className="intel-banner-bar w-full h-8 rounded-full px-4 flex items-center justify-between text-[11px] font-medium text-slate-200">
-              <span className="inline-flex items-center gap-1.5 text-amber-300 font-bold drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]">
+          {/* Wide Animated Neon Stardust & Flowing Sine-Wave Telemetry Strip */}
+          <div className="hidden lg:flex flex-1 max-w-2xl items-center justify-center">
+            <div className="intel-banner-bar w-full h-9 rounded-full px-4 flex items-center justify-between gap-3 text-[11px] font-medium text-slate-200">
+              <span className="inline-flex items-center gap-1.5 text-amber-300 font-bold shrink-0 drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]">
                 <Sparkles className="h-3.5 w-3.5 neon-spark-dot" />
-                Live SQL Intelligence
+                Live SQL Engine
               </span>
-              <span className="flex items-center gap-1.5">
+
+              {/* Flowing Neon Data Wave SVG */}
+              <div className="flex-1 h-6 flex items-center overflow-hidden">
+                <svg viewBox="0 0 240 24" className="w-full h-full overflow-visible" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="topWaveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#F59E0B" />
+                      <stop offset="35%" stopColor="#E879F9" />
+                      <stop offset="70%" stopColor="#22D3EE" />
+                      <stop offset="100%" stopColor="#10B981" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M0,12 Q15,3 30,12 T60,12 T90,12 T120,12 T150,12 T180,12 T210,12 T240,12"
+                    fill="none"
+                    stroke="url(#topWaveGrad)"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    className="anim-wave-dash"
+                    style={{ filter: 'drop-shadow(0 0 6px rgba(34,211,238,0.75))' }}
+                  />
+                  <path
+                    d="M0,12 Q15,21 30,12 T60,12 T90,12 T120,12 T150,12 T180,12 T210,12 T240,12"
+                    fill="none"
+                    stroke="#818CF8"
+                    strokeOpacity="0.4"
+                    strokeWidth="1.2"
+                  />
+                </svg>
+              </div>
+
+              <span className="flex items-center gap-1.5 shrink-0">
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-300 neon-spark-dot shadow-[0_0_8px_#FCD34D]" />
-                <span className="h-1 w-1 rounded-full bg-fuchsia-400 neon-spark-dot shadow-[0_0_8px_#E879F9]" style={{ animationDelay: '0.6s' }} />
+                <span className="h-1.5 w-1.5 rounded-full bg-fuchsia-400 neon-spark-dot shadow-[0_0_8px_#E879F9]" style={{ animationDelay: '0.6s' }} />
                 <span className="h-1.5 w-1.5 rounded-full bg-cyan-300 neon-spark-dot shadow-[0_0_8px_#67E8F9]" style={{ animationDelay: '1.2s' }} />
               </span>
-              <span className="font-mono-num text-[10.5px] text-cyan-300 font-bold drop-shadow-[0_0_8px_rgba(34,211,238,0.65)]">
+
+              <span className="font-mono-num text-[10.5px] text-cyan-300 font-bold shrink-0 drop-shadow-[0_0_8px_rgba(34,211,238,0.65)]">
                 {syncStatus?.rowCount
-                  ? `${syncStatus.rowCount.toLocaleString()} aktiv sifariş sətri`
-                  : 'SQL Server · Ltamstore'}
+                  ? `${syncStatus.rowCount.toLocaleString()} aktiv sətir`
+                  : 'SQL · Ltamstore'}
               </span>
             </div>
           </div>
