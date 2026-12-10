@@ -12,7 +12,7 @@ import {
   Clock
 } from 'lucide-react';
 import { formatNumber } from '../utils/formatters';
-import RoboticCat3D from './RoboticCat3D';
+import SidebarAnalyticsWidget from './SidebarAnalyticsWidget';
 
 const MODULES = [
   {
@@ -149,8 +149,8 @@ export default function Sidebar({
           })}
         </nav>
 
-        {/* Frameless Interactive 3D Robotic Cat */}
-        {!collapsed && <RoboticCat3D />}
+        {/* Live Analytical Sidebar Telemetry Widget */}
+        {!collapsed && <SidebarAnalyticsWidget syncStatus={syncStatus} />}
       </div>
 
       {/* Bottom Live Telemetry & Clock Footer matching Reference */}
