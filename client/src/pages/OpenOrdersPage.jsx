@@ -863,18 +863,31 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
             const Icon = k.Icon;
             return (
               <div key={k.label} className="intel-kpi-card p-3.5 flex flex-col justify-between">
-                <div className={`absolute top-0 left-0 right-0 h-[2px] ${k.topBar} opacity-90`} />
-                <div className="flex items-start justify-between gap-2">
+                <div
+                  className={`absolute top-0 left-0 right-0 h-[2.5px] ${k.topBar}`}
+                  style={{ boxShadow: `0 0 14px ${k.stroke}, 0 0 24px ${k.stroke}` }}
+                />
+                <div
+                  className="pointer-events-none absolute -top-8 -right-8 h-20 w-20 rounded-full opacity-20 blur-2xl"
+                  style={{ backgroundColor: k.stroke }}
+                />
+                <div className="flex items-start justify-between gap-2 relative">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-[9.5px] font-bold uppercase tracking-wider text-slate-400 truncate">
-                      <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${k.dot}`} />
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full shrink-0 ${k.dot}`}
+                        style={{ boxShadow: `0 0 8px ${k.stroke}` }}
+                      />
                       {k.label}
                     </div>
                     <div className="font-mono-num text-xl font-extrabold text-slate-900 mt-1.5 leading-none tracking-tight">
                       {k.value}
                     </div>
                   </div>
-                  <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${k.iconBg}`}>
+                  <div
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${k.iconBg}`}
+                    style={{ boxShadow: `0 0 12px -2px ${k.stroke}` }}
+                  >
                     <Icon className="h-3.5 w-3.5" />
                   </div>
                 </div>
@@ -883,8 +896,9 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
                     d={k.path}
                     fill="none"
                     stroke={k.stroke}
-                    strokeWidth="2"
+                    strokeWidth="2.2"
                     strokeLinecap="round"
+                    style={{ filter: `drop-shadow(0 0 6px ${k.stroke})` }}
                   />
                 </svg>
                 <div className="text-[10px] text-slate-500 font-medium truncate mt-0.5">{k.sub}</div>

@@ -80,14 +80,19 @@ export default function App() {
             </p>
           </div>
 
-          {/* Center Decorative Telemetry Capsule */}
+          {/* Center Dynamic Stardust & Neon Light Telemetry Capsule */}
           <div className="hidden xl:flex flex-1 max-w-xl items-center justify-center">
-            <div className="intel-banner-bar w-full h-8 rounded-full px-4 flex items-center justify-between text-[11px] font-medium text-slate-300">
-              <span className="inline-flex items-center gap-1.5 text-amber-400 font-semibold">
-                <Sparkles className="h-3.5 w-3.5" />
+            <div className="intel-banner-bar w-full h-8 rounded-full px-4 flex items-center justify-between text-[11px] font-medium text-slate-200">
+              <span className="inline-flex items-center gap-1.5 text-amber-300 font-bold drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]">
+                <Sparkles className="h-3.5 w-3.5 neon-spark-dot" />
                 Live SQL Intelligence
               </span>
-              <span className="font-mono-num text-[10.5px] text-sky-400 font-bold">
+              <span className="flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-300 neon-spark-dot shadow-[0_0_8px_#FCD34D]" />
+                <span className="h-1 w-1 rounded-full bg-fuchsia-400 neon-spark-dot shadow-[0_0_8px_#E879F9]" style={{ animationDelay: '0.6s' }} />
+                <span className="h-1.5 w-1.5 rounded-full bg-cyan-300 neon-spark-dot shadow-[0_0_8px_#67E8F9]" style={{ animationDelay: '1.2s' }} />
+              </span>
+              <span className="font-mono-num text-[10.5px] text-cyan-300 font-bold drop-shadow-[0_0_8px_rgba(34,211,238,0.65)]">
                 {syncStatus?.rowCount
                   ? `${syncStatus.rowCount.toLocaleString()} aktiv sifariş sətri`
                   : 'SQL Server · Ltamstore'}
