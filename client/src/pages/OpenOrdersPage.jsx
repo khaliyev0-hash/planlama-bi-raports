@@ -17,6 +17,13 @@ import { formatDateAZ, formatShortDate, formatTimeAgo, formatNumber } from '../u
 
 const DEFAULT_FILTERS = {
   date: 'ALL',
+  orderStatus: 'ALL',
+  docNo: '',
+  store: 'ALL',
+  supplier: 'ALL',
+  supplyType: 'ALL',
+  orderType: 'ALL',
+  search: '',
   itemCodes: []
 };
 
@@ -37,6 +44,14 @@ function parseBulkCodes(text) {
 
 export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [searchInput, setSearchInput] = useState('');
+  const [docNoInput, setDocNoInput] = useState('');
+  const [filterOptions, setFilterOptions] = useState({
+    stores: [],
+    suppliers: [],
+    supplyTypes: [],
+    orderTypes: []
+  });
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState('');
   const [bulkSyncing, setBulkSyncing] = useState(false);
@@ -53,17 +68,36 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
 
   const parsedDraftCodes = useMemo(() => parseBulkCodes(bulkText), [bulkText]);
 
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setFilters((prev) => {
+        if (prev.search === searchInput && prev.docNo === docNoInput) return prev;
+        return { ...prev, search: searchInput, docNo: docNoInput };
+      });
+      setPage(1);
+    }, 220);
+    return () => clearTimeout(t);
+  }, [searchInput, docNoInput]);
+
   const filterPayload = useMemo(() => {
     const payload = {};
     if (filters.date !== 'ALL') payload.date = filters.date;
+    if (filters.orderStatus !== 'ALL') payload.orderStatus = filters.orderStatus;
+    if (filters.docNo.trim()) payload.docNo = filters.docNo.trim();
+    if (filters.store !== 'ALL') payload.store = filters.store;
+    if (filters.supplier !== 'ALL') payload.supplier = filters.supplier;
+    if (filters.supplyType !== 'ALL') payload.supplyType = filters.supplyType;
+    if (filters.orderType !== 'ALL') payload.orderType = filters.orderType;
+    if (filters.search.trim()) payload.search = filters.search.trim();
     if (filters.itemCodes.length > 0) payload.itemCodes = filters.itemCodes;
     return payload;
   }, [filters]);
 
   const fetchDashboardData = useCallback(async () => {
     try {
-      const [statusRes, rowRes] = await Promise.all([
+      const [statusRes, optRes, rowRes] = await Promise.all([
         fetch('/api/open-orders/sync-status'),
+        fetch('/api/open-orders/filters'),
         fetch('/api/open-orders/rows', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -77,11 +111,13 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
         })
       ]);
 
-      const [statusJson, rowJson] = await Promise.all([
+      const [statusJson, optJson, rowJson] = await Promise.all([
         statusRes.json(),
+        optRes.json(),
         rowRes.json()
       ]);
 
+      setFilterOptions(optJson || { stores: [], suppliers: [], supplyTypes: [], orderTypes: [] });
       setRowsData(rowJson);
       if (statusJson) {
         onSyncStatusUpdate(statusJson);
@@ -215,10 +251,21 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
     setPage(1);
   };
 
-  const hasActiveFilters = filters.date !== 'ALL' || filters.itemCodes.length > 0;
+  const hasActiveFilters =
+    filters.date !== 'ALL' ||
+    filters.orderStatus !== 'ALL' ||
+    filters.docNo.trim() !== '' ||
+    filters.store !== 'ALL' ||
+    filters.supplier !== 'ALL' ||
+    filters.supplyType !== 'ALL' ||
+    filters.orderType !== 'ALL' ||
+    filters.search.trim() !== '' ||
+    filters.itemCodes.length > 0;
 
   const resetFilters = () => {
     setFilters(DEFAULT_FILTERS);
+    setSearchInput('');
+    setDocNoInput('');
     setBulkText('');
     setBulkToast(null);
     setPage(1);
@@ -381,6 +428,27 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Status Pills */}
+            <div className="inline-flex items-center rounded-xl bg-indigo-50/80 p-1 border border-indigo-200/80">
+              {[
+                { val: 'ALL', label: 'Hamısı' },
+                { val: 'Aciq', label: '🟢 Açıq' },
+                { val: 'Kapali', label: '⚪ Kapalı' }
+              ].map((st) => (
+                <button
+                  key={st.val}
+                  onClick={() => updateFilter('orderStatus', st.val)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    filters.orderStatus === st.val
+                      ? 'neon-btn-cyan text-white'
+                      : 'text-slate-600 hover:text-indigo-800'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+
             <button
               onClick={() => setBulkOpen((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-bold transition-all cursor-pointer ${
@@ -404,6 +472,80 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
               </button>
             )}
           </div>
+        </div>
+
+        {/* Row 2: Search, Bəlgə No, Store, Supplier, Supply Type, Order Type */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2">
+          <div className="relative lg:col-span-2">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-indigo-400" />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="🔍 Sifariş No, Məhsul, Mağaza, Təchizatçı..."
+              className="w-full h-[36px] rounded-xl border border-indigo-200 bg-white pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none"
+            />
+          </div>
+
+          <input
+            type="text"
+            value={docNoInput}
+            onChange={(e) => setDocNoInput(e.target.value)}
+            placeholder="📄 Bəlgə No..."
+            className="w-full h-[36px] rounded-xl border border-indigo-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none"
+          />
+
+          <select
+            value={filters.store}
+            onChange={(e) => updateFilter('store', e.target.value)}
+            className="h-[36px] w-full rounded-xl border border-indigo-200 bg-white px-2 text-xs font-semibold text-slate-700 focus:border-cyan-500 focus:outline-none"
+          >
+            <option value="ALL">🏪 Mağazalar ({filterOptions.stores?.length || 0})</option>
+            {(filterOptions.stores || []).map((s) => (
+              <option key={s.code} value={s.code}>
+                {s.code} — {s.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filters.supplier}
+            onChange={(e) => updateFilter('supplier', e.target.value)}
+            className="h-[36px] w-full rounded-xl border border-indigo-200 bg-white px-2 text-xs font-semibold text-slate-700 focus:border-cyan-500 focus:outline-none"
+          >
+            <option value="ALL">🤝 Təchizatçılar ({filterOptions.suppliers?.length || 0})</option>
+            {(filterOptions.suppliers || []).map((s) => (
+              <option key={s.code} value={s.code}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filters.supplyType}
+            onChange={(e) => updateFilter('supplyType', e.target.value)}
+            className="h-[36px] w-full rounded-xl border border-indigo-200 bg-white px-2 text-xs font-semibold text-slate-700 focus:border-cyan-500 focus:outline-none"
+          >
+            <option value="ALL">🚚 Tədarük Tipi</option>
+            {(filterOptions.supplyTypes || []).map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filters.orderType}
+            onChange={(e) => updateFilter('orderType', e.target.value)}
+            className="h-[36px] w-full rounded-xl border border-indigo-200 bg-white px-2 text-xs font-semibold text-slate-700 focus:border-cyan-500 focus:outline-none"
+          >
+            <option value="ALL">📋 Sifariş Tipi</option>
+            {(filterOptions.orderTypes || []).map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Expandable Neon Bulk SKU Paste Panel */}

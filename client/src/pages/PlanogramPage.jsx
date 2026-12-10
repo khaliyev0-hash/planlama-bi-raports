@@ -145,6 +145,8 @@ export default function PlanogramPage() {
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [toast, setToast] = useState(null);
+  const [tableFilter, setTableFilter] = useState('');
+  const [tableShelfFilter, setTableShelfFilter] = useState('ALL');
 
   const showToast = (msg) => {
     setToast(msg);
@@ -793,6 +795,22 @@ export default function PlanogramPage() {
     (fixtureType === 'teshir' && stats.totalWeight > 800) ||
     (fixtureType === 'shelf' && stats.totalWeight > shelfDims.shelfCount * 80);
 
+  const filteredTablePlacements = useMemo(() => {
+    const q = tableFilter.trim().toLowerCase();
+    return activePlacements.filter((p) => {
+      if (fixtureType === 'shelf' && tableShelfFilter !== 'ALL' && p.shelfIndex !== Number(tableShelfFilter)) {
+        return false;
+      }
+      if (q) {
+        const hit =
+          String(p.itemName || '').toLowerCase().includes(q) ||
+          String(p.itemCode || '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [activePlacements, tableFilter, tableShelfFilter, fixtureType]);
+
   return (
     <div className="space-y-4 pb-8">
       {/* Pro Studio Header & Save/Load/Print/Excel Toolbar */}
@@ -1363,13 +1381,53 @@ export default function PlanogramPage() {
 
       {/* Pro Placement Table with Reorder, 90° Rotate, 3D Shape & Steppers */}
       <div className="bi-card bi-card-neon rounded-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-indigo-100 bg-gradient-to-r from-white via-pink-50/40 to-indigo-50/40">
-          <div className="text-sm font-extrabold text-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5 border-b border-indigo-100 bg-gradient-to-r from-white via-pink-50/40 to-indigo-50/40">
+          <div className="inline-flex items-center gap-2 text-sm font-extrabold text-slate-900">
             🧮 Yerləşdirilmiş Məhsullar & Manual Hesablama
+            <span className="font-mono-num rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-800">
+              {filteredTablePlacements.length}{filteredTablePlacements.length !== activePlacements.length ? ` / ${activePlacements.length}` : ''} blok
+            </span>
           </div>
-          <span className="font-mono-num rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-800">
-            {activePlacements.length} məhsul bloku
-          </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-indigo-400" />
+              <input
+                type="text"
+                value={tableFilter}
+                onChange={(e) => setTableFilter(e.target.value)}
+                placeholder="🔍 Məhsul adı və ya kodu filtr..."
+                className="h-8 w-52 rounded-xl border border-indigo-200 bg-white pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-fuchsia-500 focus:outline-none"
+              />
+            </div>
+
+            {fixtureType === 'shelf' && (
+              <select
+                value={tableShelfFilter}
+                onChange={(e) => setTableShelfFilter(e.target.value)}
+                className="h-8 rounded-xl border border-indigo-200 bg-white px-2.5 text-xs font-bold text-indigo-700 focus:border-cyan-500 focus:outline-none"
+              >
+                <option value="ALL">📚 Bütün Rəflər</option>
+                {Array.from({ length: shelfDims.shelfCount }).map((_, i) => (
+                  <option key={i} value={i}>
+                    Rəf {i + 1}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {(tableFilter || tableShelfFilter !== 'ALL') && (
+              <button
+                onClick={() => {
+                  setTableFilter('');
+                  setTableShelfFilter('ALL');
+                }}
+                className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+              >
+                <X className="h-3 w-3" /> Sıfırla
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -1390,15 +1448,17 @@ export default function PlanogramPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-indigo-50 text-xs bg-white/90">
-              {activePlacements.length === 0 ? (
+              {filteredTablePlacements.length === 0 ? (
                 <tr>
                   <td colSpan={fixtureType === 'shelf' ? 11 : 10} className="px-6 py-10 text-center text-slate-500">
                     <Sparkles className="inline h-4 w-4 text-fuchsia-500 mr-1.5" />
-                    Sol tərəfdən məhsul axtarıb <b>+ At</b> və ya <b>🎯 Toplu SKU</b> ilə əlavə edin.
+                    {activePlacements.length === 0
+                      ? <>Sol tərəfdən məhsul axtarıb <b>+ At</b> və ya <b>🎯 Toplu SKU</b> ilə əlavə edin.</>
+                      : 'Seçilmiş filtrə uyğun yerləşdirilmiş məhsul tapılmadı.'}
                   </td>
                 </tr>
               ) : (
-                activePlacements.map((p) => {
+                filteredTablePlacements.map((p) => {
                   const units = p.facings * p.depthCount * p.stackCount;
                   const boxes = units / Math.max(1, p.boxQty || 1);
                   const wt = units * (p.grossWeight || 0);

@@ -82,6 +82,8 @@ export default function AssortmentPage() {
   const [storeCode, setStoreCode] = useState('ALL');
   const [supplyType, setSupplyType] = useState('ALL');
   const [orderOpen, setOrderOpen] = useState('ALL');
+  const [onlyWithStock, setOnlyWithStock] = useState(false);
+  const [onlyWithSales, setOnlyWithSales] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
 
@@ -114,6 +116,8 @@ export default function AssortmentPage() {
       st = storeCode,
       sup = supplyType,
       ord = orderOpen,
+      ows = onlyWithStock,
+      owsales = onlyWithSales,
       q = appliedSearch,
       p = page,
       ps = pageSize,
@@ -133,6 +137,8 @@ export default function AssortmentPage() {
             storeCode: st,
             supplyType: sup,
             orderOpen: ord,
+            onlyWithStock: ows,
+            onlyWithSales: owsales,
             search: q,
             page: p,
             pageSize: ps,
@@ -155,7 +161,7 @@ export default function AssortmentPage() {
         setLoading(false);
       }
     },
-    [activeItemCodes, storeCode, supplyType, orderOpen, appliedSearch, page, pageSize, sortBy, sortDir]
+    [activeItemCodes, storeCode, supplyType, orderOpen, onlyWithStock, onlyWithSales, appliedSearch, page, pageSize, sortBy, sortDir]
   );
 
   useEffect(() => {
@@ -189,6 +195,8 @@ export default function AssortmentPage() {
     setStoreCode('ALL');
     setSupplyType('ALL');
     setOrderOpen('ALL');
+    setOnlyWithStock(false);
+    setOnlyWithSales(false);
     setSearchInput('');
     setAppliedSearch('');
     setBulkText('');
@@ -208,6 +216,8 @@ export default function AssortmentPage() {
           storeCode,
           supplyType,
           orderOpen,
+          onlyWithStock,
+          onlyWithSales,
           search: appliedSearch,
           sortBy,
           sortDir
@@ -247,6 +257,8 @@ export default function AssortmentPage() {
     storeCode !== 'ALL' ||
     supplyType !== 'ALL' ||
     orderOpen !== 'ALL' ||
+    onlyWithStock ||
+    onlyWithSales ||
     appliedSearch !== '';
 
   return (
@@ -389,6 +401,36 @@ export default function AssortmentPage() {
               <option value="BELI">🟢 BELİ</option>
               <option value="XEYR">🔴 XEYR</option>
             </select>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyWithStock((v) => !v);
+                setPage(1);
+              }}
+              className={`h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-all cursor-pointer ${
+                onlyWithStock
+                  ? 'neon-btn-emerald text-white'
+                  : 'bg-white text-slate-600 border border-indigo-200 hover:border-emerald-400 hover:text-emerald-700'
+              }`}
+            >
+              📦 Stoku &gt; 0
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyWithSales((v) => !v);
+                setPage(1);
+              }}
+              className={`h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-all cursor-pointer ${
+                onlyWithSales
+                  ? 'neon-btn-cyan text-white'
+                  : 'bg-white text-slate-600 border border-indigo-200 hover:border-cyan-400 hover:text-cyan-700'
+              }`}
+            >
+              📈 Satışı &gt; 0
+            </button>
           </div>
 
           <div className="flex items-center gap-2">

@@ -9,7 +9,8 @@ import {
   CheckCircle2,
   X,
   RotateCcw,
-  Sparkles
+  Sparkles,
+  Search
 } from 'lucide-react';
 import { formatNumber, formatCurrency } from '../utils/formatters';
 
@@ -59,6 +60,8 @@ export default function OrderPage() {
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  const [resultSearch, setResultSearch] = useState('');
+  const [resultStoreFilter, setResultStoreFilter] = useState('ALL');
 
   const parsedCodes = useMemo(() => parseBulkCodes(skuText), [skuText]);
 
@@ -117,20 +120,43 @@ export default function OrderPage() {
     }
   };
 
-  // Inline box edit per row
-  const handleRowBoxChange = (rowIdx, newBoxesRaw) => {
+  // Inline box edit per row (keyed by storeCode + itemCode so filtering never breaks edits)
+  const handleRowBoxChange = (rowStoreCode, rowItemCode, newBoxesRaw) => {
     const boxes = Math.max(0, parseInt(newBoxesRaw, 10) || 0);
-    setItems((prev) => {
-      const copy = [...prev];
-      const r = { ...copy[rowIdx] };
-      const boxSize = r.boxSize || r.boxQty || 1;
-      r.orderBoxes = boxes;
-      r.orderQty = Number((boxes * boxSize).toFixed(2));
-      r.orderAmount = Number((r.orderQty * (r.purchasePrice || 0)).toFixed(2));
-      copy[rowIdx] = r;
-      return copy;
-    });
+    setItems((prev) =>
+      prev.map((r) => {
+        if (r.storeCode !== rowStoreCode || r.itemCode !== rowItemCode) return r;
+        const boxSize = r.boxSize || r.boxQty || 1;
+        const orderQty = Number((boxes * boxSize).toFixed(2));
+        const orderAmount = Number((orderQty * (r.purchasePrice || 0)).toFixed(2));
+        return { ...r, orderBoxes: boxes, orderQty, orderAmount };
+      })
+    );
   };
+
+  const resultStores = useMemo(() => {
+    const set = new Set();
+    for (const r of items) {
+      if (r.storeCode) set.add(String(r.storeCode));
+    }
+    return Array.from(set).sort((a, b) => (Number(a) || 0) - (Number(b) || 0));
+  }, [items]);
+
+  const filteredItems = useMemo(() => {
+    const q = resultSearch.trim().toLowerCase();
+    return items.filter((r) => {
+      if (resultStoreFilter !== 'ALL' && String(r.storeCode) !== resultStoreFilter) return false;
+      if (q) {
+        const match =
+          String(r.itemCode || '').toLowerCase().includes(q) ||
+          String(r.itemName || '').toLowerCase().includes(q) ||
+          String(r.supplierName || '').toLowerCase().includes(q) ||
+          String(r.storeCode || '').toLowerCase().includes(q);
+        if (!match) return false;
+      }
+      return true;
+    });
+  }, [items, resultSearch, resultStoreFilter]);
 
   // Live recalculated summary (reflects any manual box edits!)
   const liveSummary = useMemo(() => {
@@ -191,6 +217,8 @@ export default function OrderPage() {
   const handleReset = () => {
     setSkuText('');
     setStoreCode('ALL');
+    setResultSearch('');
+    setResultStoreFilter('ALL');
     setItems([]);
     setMeta(null);
     setError(null);
@@ -198,9 +226,9 @@ export default function OrderPage() {
     setPage(1);
   };
 
-  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const pageStart = (page - 1) * pageSize;
-  const visibleItems = items.slice(pageStart, pageStart + pageSize);
+  const visibleItems = filteredItems.slice(pageStart, pageStart + pageSize);
 
   return (
     <div className="space-y-4 pb-6">
@@ -514,11 +542,57 @@ export default function OrderPage() {
           <div className="inline-flex items-center gap-2 text-sm font-extrabold text-slate-900">
             🛒 Sifariş Planı Cədvəli
             <span className="font-mono-num rounded-full bg-gradient-to-r from-amber-500 to-rose-500 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-sm">
-              {formatNumber(items.length)} sətir
+              {formatNumber(filteredItems.length)}{filteredItems.length !== items.length ? ` / ${formatNumber(items.length)}` : ''} sətir
             </span>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-600 font-semibold">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 font-semibold">
+            {items.length > 0 && (
+              <>
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-amber-500" />
+                  <input
+                    type="text"
+                    value={resultSearch}
+                    onChange={(e) => {
+                      setResultSearch(e.target.value);
+                      setPage(1);
+                    }}
+                    placeholder="🔍 Nəticələrdə axtar (kod, ad, təchizatçı)..."
+                    className="h-8 w-56 rounded-xl border border-indigo-200 bg-white pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
+                  />
+                </div>
+                {resultStores.length > 1 && (
+                  <select
+                    value={resultStoreFilter}
+                    onChange={(e) => {
+                      setResultStoreFilter(e.target.value);
+                      setPage(1);
+                    }}
+                    className="h-8 rounded-xl border border-indigo-200 bg-white px-2.5 text-xs font-bold text-slate-700 focus:border-amber-500 focus:outline-none"
+                  >
+                    <option value="ALL">🏪 Bütün Mağazalar ({resultStores.length})</option>
+                    {resultStores.map((st) => (
+                      <option key={st} value={st}>
+                        Mağaza {st}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {(resultSearch || resultStoreFilter !== 'ALL') && (
+                  <button
+                    onClick={() => {
+                      setResultSearch('');
+                      setResultStoreFilter('ALL');
+                      setPage(1);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                  >
+                    <X className="h-3 w-3" /> Təmizlə
+                  </button>
+                )}
+              </>
+            )}
             <span>Səhifədə:</span>
             <select
               value={pageSize}
@@ -627,7 +701,7 @@ export default function OrderPage() {
                           type="number"
                           min={0}
                           value={r.orderBoxes}
-                          onChange={(e) => handleRowBoxChange(realIdx, e.target.value)}
+                          onChange={(e) => handleRowBoxChange(r.storeCode, r.itemCode, e.target.value)}
                           className="w-16 h-7 rounded-lg border border-violet-300 bg-white px-2 text-center font-mono-num text-xs font-extrabold text-violet-800 focus:border-fuchsia-500 focus:outline-none"
                         />
                       </td>
@@ -646,13 +720,13 @@ export default function OrderPage() {
         </div>
 
         {/* Pagination */}
-        {items.length > 0 && (
+        {filteredItems.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t border-indigo-100 bg-gradient-to-r from-slate-50 via-amber-50/40 to-orange-50/40 text-xs text-slate-600">
             <div>
-              Cəmi <span className="font-mono-num font-extrabold text-amber-700">{formatNumber(items.length)}</span>{' '}
+              Cəmi <span className="font-mono-num font-extrabold text-amber-700">{formatNumber(filteredItems.length)}</span>{' '}
               sətirdən{' '}
               <span className="font-mono-num font-bold text-slate-800">
-                {pageStart + 1}–{Math.min(pageStart + pageSize, items.length)}
+                {pageStart + 1}–{Math.min(pageStart + pageSize, filteredItems.length)}
               </span>{' '}
               göstərilir
             </div>

@@ -434,6 +434,8 @@ class AssortmentService {
     search = '',
     supplyType = 'ALL',
     orderOpen = 'ALL',
+    onlyWithStock = false,
+    onlyWithSales = false,
     page = 1,
     pageSize = 50,
     sortBy = 'itemCode',
@@ -449,7 +451,13 @@ class AssortmentService {
       force
     });
 
-    const sorted = [...entry.rows];
+    let sorted = [...entry.rows];
+    if (onlyWithStock) {
+      sorted = sorted.filter((r) => (Number(r.stockQty) || 0) > 0);
+    }
+    if (onlyWithSales) {
+      sorted = sorted.filter((r) => (Number(r.sales1yQty) || 0) > 0);
+    }
     const dir = sortDir === 'asc' ? 1 : -1;
     const numericFields = new Set([
       'storeCode',
@@ -496,6 +504,8 @@ class AssortmentService {
     search = '',
     supplyType = 'ALL',
     orderOpen = 'ALL',
+    onlyWithStock = false,
+    onlyWithSales = false,
     sortBy = 'itemCode',
     sortDir = 'asc'
   } = {}) {
@@ -507,7 +517,13 @@ class AssortmentService {
       orderOpen
     });
 
-    const sorted = [...entry.rows];
+    let sorted = [...entry.rows];
+    if (onlyWithStock) {
+      sorted = sorted.filter((r) => (Number(r.stockQty) || 0) > 0);
+    }
+    if (onlyWithSales) {
+      sorted = sorted.filter((r) => (Number(r.sales1yQty) || 0) > 0);
+    }
     const dir = sortDir === 'asc' ? 1 : -1;
     const numericFields = new Set([
       'storeCode',

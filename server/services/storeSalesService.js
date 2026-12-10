@@ -36,14 +36,10 @@ function parseItemCodes(input) {
   return out;
 }
 
-/**
- * Computes the last 12 calendar months ending in dbToday's month.
- * Example: if today is 2026-11-30, returns 12 months from 2025-12 to 2026-11.
- */
 function build12MonthWindow(todayStr) {
   const [yStr, mStr] = todayStr.split('-');
   const endYear = parseInt(yStr, 10);
-  const endMonth = parseInt(mStr, 10); // 1..12
+  const endMonth = parseInt(mStr, 10);
 
   const months = [];
   for (let offset = 11; offset >= 0; offset--) {
@@ -67,11 +63,7 @@ function build12MonthWindow(todayStr) {
   return months;
 }
 
-/**
- * Splits a date range [startDate, endDate] into small chunks (e.g. 6 days)
- * so heavy all-items TVF queries never hit SQL Server timeout.
- */
-function splitDateRange(startDate, endDate, chunkDays = 6) {
+function splitDateRange(startDate, endDate, chunkDays = 5) {
   const chunks = [];
   let cur = new Date(`${startDate}T00:00:00Z`);
   const end = new Date(`${endDate}T00:00:00Z`);
@@ -90,11 +82,11 @@ class StoreSalesService {
   constructor() {
     this.todayStr = new Date().toISOString().slice(0, 10);
     this.months = build12MonthWindow(this.todayStr);
-    this.storeNames = {}; // { '101': 'Magaza Adi' }
-    // All-products cache: { '2026-11': { '101': { qty, salesEdv, salesEdvsiz } } }
+    this.storeNames = {};
     this.monthlyAllData = {};
+    this.skuQueryCache = new Map(); // caches bulk SKU queries so sorting/filtering/export is <5ms!
     this.syncState = {
-      status: 'idle', // idle | syncing | ready | partial | error
+      status: 'idle',
       lastSyncedAt: null,
       completedMonths: [],
       pendingMonths: [],
@@ -182,7 +174,6 @@ class StoreSalesService {
     const chunks = splitDateRange(monthObj.startDate, monthObj.endDate, 5);
     const storeAgg = {};
 
-    // Run chunks sequentially per month so SQL Server isn't overloaded
     for (const ch of chunks) {
       const req = pool.request();
       req.input('d1', sql.VarChar(10), ch.start);
@@ -221,9 +212,6 @@ class StoreSalesService {
     return storeAgg;
   }
 
-  /**
-   * Background 12-month sync for All Products (newest month first, incremental disk save).
-   */
   async syncAllMonths({ force = false } = {}) {
     if (this._syncPromise) return this._syncPromise;
 
@@ -242,7 +230,6 @@ class StoreSalesService {
           if (!validKeys.has(k)) delete this.monthlyAllData[k];
         }
 
-        // Newest months first; if not force, skip already-cached past months (always refresh current month)
         const ordered = [...this.months].reverse();
         const toFetch = ordered.filter((m, idx) => force || idx === 0 || !this.monthlyAllData[m.key]);
 
@@ -253,9 +240,6 @@ class StoreSalesService {
           .filter((k) => !this.syncState.pendingMonths.includes(k));
         this.syncState.failedMonths = [];
 
-        console.log(`[StoreSales] Starting 12-month all-products sync (${toFetch.length} months to fetch)`);
-
-        // Fetch 2 months concurrently to keep SQL responsive while progressing steadily
         const concurrency = 2;
         let cursor = 0;
         const worker = async () => {
@@ -309,88 +293,15 @@ class StoreSalesService {
   }
 
   /**
-   * Builds Store x 12-Month matrix from monthlyData map: { '2026-11': { '101': { qty, salesEdv, salesEdvsiz } } }
+   * Direct ultra-fast 1-year SQL query for Bulk SKUs grouped by (MAGAZA, MEHSUL_KODU, YEAR, MONTH)
+   * Returns item-level rows with MEHSUL_KODU and MEHSUL_ADI!
    */
-  _buildMatrix(monthlyData, { metric = 'qty', search = '', sortBy = 'total', sortDir = 'desc' } = {}) {
-    const storeSet = new Set();
-    for (const m of this.months) {
-      const mData = monthlyData[m.key] || {};
-      for (const sc of Object.keys(mData)) {
-        storeSet.add(sc);
-      }
+  async _queryBulkSkus1Year(codes, force = false) {
+    const cacheKey = codes.map((c) => c.toLowerCase()).sort().join(',');
+    if (!force && this.skuQueryCache.has(cacheKey)) {
+      return this.skuQueryCache.get(cacheKey);
     }
 
-    const q = search ? String(search).trim().toLowerCase() : '';
-    const rows = [];
-
-    for (const sc of storeSet) {
-      const normCode = sc.replace(/^0+/, '') || sc;
-      const storeName = this.storeNames[normCode] || this.storeNames[sc] || `Mağaza ${sc}`;
-
-      if (q && !sc.toLowerCase().includes(q) && !storeName.toLowerCase().includes(q)) {
-        continue;
-      }
-
-      const monthValues = {};
-      let total = 0;
-
-      for (const m of this.months) {
-        const cell = monthlyData[m.key]?.[sc];
-        const val = cell ? Number(cell[metric]) || 0 : 0;
-        monthValues[m.key] = Number(val.toFixed(2));
-        total += val;
-      }
-
-      rows.push({
-        storeCode: sc,
-        storeName,
-        months: monthValues,
-        total: Number(total.toFixed(2))
-      });
-    }
-
-    // Sort
-    const dir = sortDir === 'asc' ? 1 : -1;
-    rows.sort((a, b) => {
-      if (sortBy === 'storeCode') {
-        return ((Number(a.storeCode) || 0) - (Number(b.storeCode) || 0)) * dir;
-      }
-      if (sortBy === 'storeName') {
-        return a.storeName.localeCompare(b.storeName) * dir;
-      }
-      if (sortBy === 'total') {
-        return (a.total - b.total) * dir;
-      }
-      // Sort by specific month key
-      return ((a.months[sortBy] || 0) - (b.months[sortBy] || 0)) * dir;
-    });
-
-    // Grand totals per month & overall
-    const totalsByMonth = {};
-    let grandTotal = 0;
-    for (const m of this.months) {
-      let mSum = 0;
-      for (const r of rows) {
-        mSum += r.months[m.key] || 0;
-      }
-      totalsByMonth[m.key] = Number(mSum.toFixed(2));
-      grandTotal += mSum;
-    }
-
-    return {
-      months: this.months,
-      metric,
-      storeCount: rows.length,
-      rows,
-      totalsByMonth,
-      grandTotal: Number(grandTotal.toFixed(2))
-    };
-  }
-
-  /**
-   * Direct ultra-fast 1-year SQL query for Bulk SKUs (~4-8s across ALL 12 months!).
-   */
-  async _queryBulkSkus1Year(codes) {
     const t0 = Date.now();
     const pool = await getPool();
     const dbToday = await this._fetchDbToday();
@@ -401,7 +312,8 @@ class StoreSalesService {
     const startDate = this.months[0].startDate;
     const endDate = this.months[this.months.length - 1].endDate;
 
-    const monthlyData = {};
+    // Map: "storeCode||itemCode" -> { storeCode, itemCode, itemName, byMonth: { '2026-11': { qty, salesEdv, salesEdvsiz } } }
+    const pairMap = new Map();
     const chunkSize = 400;
 
     for (let i = 0; i < codes.length; i += chunkSize) {
@@ -418,6 +330,8 @@ class StoreSalesService {
       const res = await req.query(`
         SELECT
           [MAGAZA] AS storeCode,
+          [MEHSUL_KODU] AS itemCode,
+          MAX([MEHSUL_ADI]) AS itemName,
           YEAR([TARIX]) AS yr,
           MONTH([TARIX]) AS mn,
           SUM(ISNULL([MIQDARI], 0)) AS qty,
@@ -425,38 +339,148 @@ class StoreSalesService {
           SUM(ISNULL([SATIS_EDVSIZ], 0)) AS salesEdvsiz
         FROM fnc_TS_SALES_REPORT_FOR_PLANNING(@d1, @d2)
         WHERE [MEHSUL_KODU] IN (${placeholders.join(',')})
-        GROUP BY [MAGAZA], YEAR([TARIX]), MONTH([TARIX])
+        GROUP BY [MAGAZA], [MEHSUL_KODU], YEAR([TARIX]), MONTH([TARIX])
         OPTION (RECOMPILE)
       `);
 
       for (const r of res.recordset) {
-        const sc = String(r.storeCode ?? '').trim();
+        const sc = cleanStr(r.storeCode);
+        const ic = cleanStr(r.itemCode);
+        const iName = cleanStr(r.itemName);
         const key = `${r.yr}-${String(r.mn).padStart(2, '0')}`;
-        if (!sc) continue;
-        if (!monthlyData[key]) monthlyData[key] = {};
-        if (!monthlyData[key][sc]) {
-          monthlyData[key][sc] = { qty: 0, salesEdv: 0, salesEdvsiz: 0 };
+        if (!sc || !ic) continue;
+
+        const pairKey = `${sc}||${ic}`;
+        if (!pairMap.has(pairKey)) {
+          pairMap.set(pairKey, {
+            storeCode: sc,
+            itemCode: ic,
+            itemName: iName || ic,
+            byMonth: {}
+          });
         }
-        monthlyData[key][sc].qty += Number(r.qty) || 0;
-        monthlyData[key][sc].salesEdv += Number(r.salesEdv) || 0;
-        monthlyData[key][sc].salesEdvsiz += Number(r.salesEdvsiz) || 0;
+        const entry = pairMap.get(pairKey);
+        if (iName && (!entry.itemName || entry.itemName === ic)) {
+          entry.itemName = iName;
+        }
+        if (!entry.byMonth[key]) {
+          entry.byMonth[key] = { qty: 0, salesEdv: 0, salesEdvsiz: 0 };
+        }
+        entry.byMonth[key].qty += Number(r.qty) || 0;
+        entry.byMonth[key].salesEdv += Number(r.salesEdv) || 0;
+        entry.byMonth[key].salesEdvsiz += Number(r.salesEdvsiz) || 0;
       }
     }
 
-    const durationMs = Date.now() - t0;
+    const result = {
+      pairs: Array.from(pairMap.values()),
+      durationMs: Date.now() - t0
+    };
+
+    if (this.skuQueryCache.size >= 10) {
+      const firstKey = this.skuQueryCache.keys().next().value;
+      this.skuQueryCache.delete(firstKey);
+    }
+    this.skuQueryCache.set(cacheKey, result);
+
     console.log(
-      `[StoreSales] Live 1-year SKU query (${codes.length} SKUs) completed in ${(durationMs / 1000).toFixed(2)}s`
+      `[StoreSales] Live 1-year Store×SKU query (${codes.length} SKUs -> ${result.pairs.length} rows) in ${(result.durationMs / 1000).toFixed(2)}s`
     );
-    return { monthlyData, durationMs };
+    return result;
   }
 
-  async getMatrix({ itemCodes, metric = 'qty', search = '', sortBy = 'total', sortDir = 'desc' } = {}) {
+  _buildRowsAndTotals(rawRows, { metric = 'qty', storeCode = 'ALL', search = '', itemSearch = '', onlyPositive = false, sortBy = 'total', sortDir = 'desc' } = {}) {
+    const q = search ? String(search).trim().toLowerCase() : '';
+    const iq = itemSearch ? String(itemSearch).trim().toLowerCase() : '';
+    const stFilter = storeCode && storeCode !== 'ALL' ? String(storeCode).trim() : null;
+
+    const rows = [];
+
+    for (const item of rawRows) {
+      const normCode = item.storeCode.replace(/^0+/, '') || item.storeCode;
+      const storeName = this.storeNames[normCode] || this.storeNames[item.storeCode] || `Mağaza ${item.storeCode}`;
+
+      if (stFilter && normCode !== stFilter && item.storeCode !== stFilter) continue;
+      if (q && !item.storeCode.toLowerCase().includes(q) && !storeName.toLowerCase().includes(q)) continue;
+      if (iq && !item.itemCode.toLowerCase().includes(iq) && !item.itemName.toLowerCase().includes(iq)) continue;
+
+      const monthValues = {};
+      let total = 0;
+
+      for (const m of this.months) {
+        const cell = item.byMonth[m.key];
+        const val = cell ? Number(cell[metric]) || 0 : 0;
+        monthValues[m.key] = Number(val.toFixed(2));
+        total += val;
+      }
+
+      if (onlyPositive && total <= 0) continue;
+
+      rows.push({
+        storeCode: item.storeCode,
+        storeName,
+        itemCode: item.itemCode,
+        itemName: item.itemName,
+        months: monthValues,
+        total: Number(total.toFixed(2))
+      });
+    }
+
+    const dir = sortDir === 'asc' ? 1 : -1;
+    rows.sort((a, b) => {
+      if (sortBy === 'storeCode') return ((Number(a.storeCode) || 0) - (Number(b.storeCode) || 0)) * dir;
+      if (sortBy === 'storeName') return a.storeName.localeCompare(b.storeName) * dir;
+      if (sortBy === 'itemCode') return a.itemCode.localeCompare(b.itemCode) * dir;
+      if (sortBy === 'itemName') return a.itemName.localeCompare(b.itemName) * dir;
+      if (sortBy === 'total') return (a.total - b.total) * dir;
+      return ((a.months[sortBy] || 0) - (b.months[sortBy] || 0)) * dir;
+    });
+
+    const totalsByMonth = {};
+    let grandTotal = 0;
+    for (const m of this.months) {
+      let mSum = 0;
+      for (const r of rows) mSum += r.months[m.key] || 0;
+      totalsByMonth[m.key] = Number(mSum.toFixed(2));
+      grandTotal += mSum;
+    }
+
+    return {
+      months: this.months,
+      metric,
+      storeCount: new Set(rows.map((r) => r.storeCode)).size,
+      rowCount: rows.length,
+      rows,
+      totalsByMonth,
+      grandTotal: Number(grandTotal.toFixed(2))
+    };
+  }
+
+  async getMatrix({
+    itemCodes,
+    metric = 'qty',
+    storeCode = 'ALL',
+    search = '',
+    itemSearch = '',
+    onlyPositive = false,
+    sortBy = 'total',
+    sortDir = 'desc',
+    force = false
+  } = {}) {
     await this._ensureStoreNames();
     const codes = parseItemCodes(itemCodes);
 
     if (codes.length > 0) {
-      const { monthlyData, durationMs } = await this._queryBulkSkus1Year(codes);
-      const matrix = this._buildMatrix(monthlyData, { metric, search, sortBy, sortDir });
+      const { pairs, durationMs } = await this._queryBulkSkus1Year(codes, force);
+      const matrix = this._buildRowsAndTotals(pairs, {
+        metric,
+        storeCode,
+        search,
+        itemSearch,
+        onlyPositive,
+        sortBy,
+        sortDir
+      });
       return {
         ...matrix,
         mode: 'bulk_skus',
@@ -466,11 +490,41 @@ class StoreSalesService {
       };
     }
 
-    // All products mode: serve instantly from 12-month cache (trigger background sync if empty)
     if (Object.keys(this.monthlyAllData).length === 0 && !this._syncPromise) {
       this.syncAllMonths();
     }
-    const matrix = this._buildMatrix(this.monthlyAllData, { metric, search, sortBy, sortDir });
+
+    // Build store-level rawRows from monthlyAllData cache
+    const storeSet = new Set();
+    for (const m of this.months) {
+      const mData = this.monthlyAllData[m.key] || {};
+      for (const sc of Object.keys(mData)) storeSet.add(sc);
+    }
+
+    const rawRows = Array.from(storeSet).map((sc) => {
+      const byMonth = {};
+      for (const m of this.months) {
+        if (this.monthlyAllData[m.key]?.[sc]) {
+          byMonth[m.key] = this.monthlyAllData[m.key][sc];
+        }
+      }
+      return {
+        storeCode: sc,
+        itemCode: 'HAMISI',
+        itemName: 'Bütün Məhsullar (Ümumi)',
+        byMonth
+      };
+    });
+
+    const matrix = this._buildRowsAndTotals(rawRows, {
+      metric,
+      storeCode,
+      search,
+      itemSearch,
+      onlyPositive,
+      sortBy,
+      sortDir
+    });
     return {
       ...matrix,
       mode: 'all_products',
@@ -480,18 +534,20 @@ class StoreSalesService {
     };
   }
 
-  async exportExcel({ itemCodes, metric = 'qty', search = '', sortBy = 'total', sortDir = 'desc' } = {}) {
-    const data = await this.getMatrix({ itemCodes, metric, search, sortBy, sortDir });
+  async exportExcel(params = {}) {
+    const data = await this.getMatrix(params);
     const metricLabel =
-      metric === 'salesEdv'
+      data.metric === 'salesEdv'
         ? 'Satis EDV-li (AZN)'
-        : metric === 'salesEdvsiz'
+        : data.metric === 'salesEdvsiz'
         ? 'Satis EDV-siz (AZN)'
         : 'Miqdar';
 
     const headers = [
       'MAGAZA KODU',
       'MAGAZA ADI',
+      'MEHSUL KODU',
+      'MEHSUL ADI',
       ...data.months.map((m) => m.label),
       `CEMI (12 AY) - ${metricLabel}`
     ];
@@ -501,24 +557,29 @@ class StoreSalesService {
       aoa.push([
         Number(r.storeCode) || r.storeCode,
         r.storeName,
+        r.itemCode,
+        r.itemName,
         ...data.months.map((m) => r.months[m.key] || 0),
         r.total
       ]);
     }
 
-    // Grand total footer row
     aoa.push([
       '',
       'UMUMI CEMI',
+      '',
+      '',
       ...data.months.map((m) => data.totalsByMonth[m.key] || 0),
       data.grandTotal
     ]);
 
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws['!cols'] = [
+      { wch: 13 },
+      { wch: 28 },
       { wch: 14 },
-      { wch: 32 },
-      ...data.months.map(() => ({ wch: 13 })),
+      { wch: 36 },
+      ...data.months.map(() => ({ wch: 12 })),
       { wch: 20 }
     ];
 
