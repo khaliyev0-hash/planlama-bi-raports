@@ -62,6 +62,7 @@ export default function OrderPage() {
   const [pageSize, setPageSize] = useState(50);
   const [resultSearch, setResultSearch] = useState('');
   const [resultStoreFilter, setResultStoreFilter] = useState('ALL');
+  const [colFilters, setColFilters] = useState({});
 
   const parsedCodes = useMemo(() => parseBulkCodes(skuText), [skuText]);
 
@@ -144,6 +145,8 @@ export default function OrderPage() {
 
   const filteredItems = useMemo(() => {
     const q = resultSearch.trim().toLowerCase();
+    const activeCols = Object.entries(colFilters).filter(([, v]) => String(v || '').trim() !== '');
+    const numericCols = new Set(['boxSize', 'stockQty', 'openOrder5dQty', 'sales1yQty', 'dailySales', 'stockDays', 'purchasePrice', 'orderBoxes', 'orderQty', 'orderAmount']);
     return items.filter((r) => {
       if (resultStoreFilter !== 'ALL' && String(r.storeCode) !== resultStoreFilter) return false;
       if (q) {
@@ -154,9 +157,28 @@ export default function OrderPage() {
           String(r.storeCode || '').toLowerCase().includes(q);
         if (!match) return false;
       }
+      for (const [k, raw] of activeCols) {
+        const fv = String(raw).trim();
+        const cellVal = k === 'boxSize' ? (r.boxSize || r.boxQty || 1) : r[k];
+        if (numericCols.has(k)) {
+          const m = fv.match(/^(>=|<=|!=|>|<|=)\s*(-?\d+(?:[.,]\d+)?)$/);
+          if (m) {
+            const num = Number(cellVal);
+            const target = Number(m[2].replace(',', '.'));
+            if (m[1] === '>' && !(num > target)) return false;
+            if (m[1] === '>=' && !(num >= target)) return false;
+            if (m[1] === '<' && !(num < target)) return false;
+            if (m[1] === '<=' && !(num <= target)) return false;
+            if (m[1] === '=' && !(num === target)) return false;
+            if (m[1] === '!=' && !(num !== target)) return false;
+            continue;
+          }
+        }
+        if (!String(cellVal ?? '').toLowerCase().includes(fv.toLowerCase())) return false;
+      }
       return true;
     });
-  }, [items, resultSearch, resultStoreFilter]);
+  }, [items, resultSearch, resultStoreFilter, colFilters]);
 
   // Live recalculated summary (reflects any manual box edits!)
   const liveSummary = useMemo(() => {
@@ -627,6 +649,45 @@ export default function OrderPage() {
                 <th className="px-3 py-3 text-center bg-violet-100/70 text-violet-900">📦 Sifariş (Qutu)</th>
                 <th className="px-3 py-3 text-right bg-cyan-100/70 text-cyan-900">🔢 Miqdar</th>
                 <th className="px-3 py-3 text-right bg-emerald-100/70 text-emerald-900">💰 Məbləğ (₼)</th>
+              </tr>
+              {/* Excel-Style Per-Column Filter Row */}
+              <tr className="bg-white/85 border-t border-amber-200/70">
+                {[
+                  { key: 'storeCode', num: false },
+                  { key: 'itemCode', num: false },
+                  { key: 'itemName', num: false },
+                  { key: 'supplierName', num: false },
+                  { key: 'boxSize', num: true },
+                  { key: 'stockQty', num: true },
+                  { key: 'openOrder5dQty', num: true },
+                  { key: 'sales1yQty', num: true },
+                  { key: 'dailySales', num: true },
+                  { key: 'stockDays', num: true },
+                  { key: 'purchasePrice', num: true },
+                  { key: 'orderBoxes', num: true },
+                  { key: 'orderQty', num: true },
+                  { key: 'orderAmount', num: true }
+                ].map((col) => {
+                  const val = colFilters[col.key] || '';
+                  return (
+                    <th key={`oflt-${col.key}`} className="px-1.5 py-1.5 font-normal">
+                      <input
+                        type="text"
+                        value={val}
+                        onChange={(e) => {
+                          setColFilters((prev) => ({ ...prev, [col.key]: e.target.value }));
+                          setPage(1);
+                        }}
+                        placeholder={col.num ? '>0' : 'Filtr...'}
+                        className={`w-full min-w-[60px] h-7 rounded-lg border px-1.5 text-[11px] font-medium focus:outline-none ${
+                          val.trim()
+                            ? 'border-fuchsia-400 bg-fuchsia-50/70 text-indigo-950 font-bold'
+                            : 'border-indigo-200/80 bg-white/90 text-slate-800 placeholder:text-slate-400 focus:border-amber-500'
+                        }`}
+                      />
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-indigo-50 text-[12px] bg-white/90">

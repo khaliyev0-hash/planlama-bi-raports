@@ -51,6 +51,7 @@ export default function StoreSalesPage() {
   const [sortDir, setSortDir] = useState('desc');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(100);
+  const [colFilters, setColFilters] = useState({});
 
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState('');
@@ -240,7 +241,34 @@ export default function StoreSalesPage() {
   };
 
   const months = matrix?.months || syncStatus?.months || [];
-  const allRows = matrix?.rows || [];
+  const rawAllRows = matrix?.rows || [];
+  const allRows = useMemo(() => {
+    const activeCols = Object.entries(colFilters).filter(([, v]) => String(v || '').trim() !== '');
+    if (activeCols.length === 0) return rawAllRows;
+    const textKeys = new Set(['storeCode', 'storeName', 'itemCode', 'itemName']);
+    return rawAllRows.filter((r) => {
+      for (const [k, raw] of activeCols) {
+        const fv = String(raw).trim();
+        const cellVal = textKeys.has(k) ? r[k] : k === 'total' ? r.total : (r.months?.[k] ?? 0);
+        if (!textKeys.has(k)) {
+          const m = fv.match(/^(>=|<=|!=|>|<|=)\s*(-?\d+(?:[.,]\d+)?)$/);
+          if (m) {
+            const num = Number(cellVal);
+            const target = Number(m[2].replace(',', '.'));
+            if (m[1] === '>' && !(num > target)) return false;
+            if (m[1] === '>=' && !(num >= target)) return false;
+            if (m[1] === '<' && !(num < target)) return false;
+            if (m[1] === '<=' && !(num <= target)) return false;
+            if (m[1] === '=' && !(num === target)) return false;
+            if (m[1] === '!=' && !(num !== target)) return false;
+            continue;
+          }
+        }
+        if (!String(cellVal ?? '').toLowerCase().includes(fv.toLowerCase())) return false;
+      }
+      return true;
+    });
+  }, [rawAllRows, colFilters]);
   const totalPages = Math.max(1, Math.ceil(allRows.length / pageSize));
   const pageStart = (page - 1) * pageSize;
   const visibleRows = allRows.slice(pageStart, pageStart + pageSize);
@@ -250,7 +278,12 @@ export default function StoreSalesPage() {
   const totalMonths = syncStatus?.totalMonths || 12;
   const syncPct = Math.round((completedMonths / Math.max(1, totalMonths)) * 100);
   const hasFilters =
-    storeCode !== 'ALL' || search !== '' || itemSearch !== '' || onlyPositive || activeItemCodes.length > 0;
+    storeCode !== 'ALL' ||
+    search !== '' ||
+    itemSearch !== '' ||
+    onlyPositive ||
+    activeItemCodes.length > 0 ||
+    Object.values(colFilters).some((v) => String(v || '').trim() !== '');
 
   return (
     <div className="space-y-4 pb-6">
@@ -628,6 +661,83 @@ export default function StoreSalesPage() {
                     🔥 Cəmi (12 Ay)
                     <ArrowUpDown className={`h-3 w-3 ${sortBy === 'total' ? 'text-fuchsia-600' : 'text-indigo-400'}`} />
                   </span>
+                </th>
+              </tr>
+              {/* Excel-Style Per-Column Filter Row */}
+              <tr className="bg-white/85 border-t border-indigo-200/70">
+                <th className="sticky left-0 z-20 bg-white px-2 py-1.5 border-r border-indigo-200/70 font-normal">
+                  <input
+                    type="text"
+                    value={colFilters.storeCode || ''}
+                    onChange={(e) => {
+                      setColFilters((prev) => ({ ...prev, storeCode: e.target.value }));
+                      setPage(1);
+                    }}
+                    placeholder="Kod..."
+                    className="w-full min-w-[60px] h-7 rounded-lg border border-indigo-200/80 bg-white px-2 text-[11px] font-medium focus:border-cyan-500 focus:outline-none"
+                  />
+                </th>
+                <th className="px-2 py-1.5 border-r border-indigo-200/70 font-normal">
+                  <input
+                    type="text"
+                    value={colFilters.storeName || ''}
+                    onChange={(e) => {
+                      setColFilters((prev) => ({ ...prev, storeName: e.target.value }));
+                      setPage(1);
+                    }}
+                    placeholder="Mağaza adı..."
+                    className="w-full min-w-[110px] h-7 rounded-lg border border-indigo-200/80 bg-white px-2 text-[11px] font-medium focus:border-cyan-500 focus:outline-none"
+                  />
+                </th>
+                <th className="px-2 py-1.5 border-r border-indigo-200/70 font-normal">
+                  <input
+                    type="text"
+                    value={colFilters.itemCode || ''}
+                    onChange={(e) => {
+                      setColFilters((prev) => ({ ...prev, itemCode: e.target.value }));
+                      setPage(1);
+                    }}
+                    placeholder="SKU..."
+                    className="w-full min-w-[75px] h-7 rounded-lg border border-indigo-200/80 bg-white px-2 text-[11px] font-medium focus:border-fuchsia-500 focus:outline-none"
+                  />
+                </th>
+                <th className="px-2 py-1.5 border-r border-indigo-200/70 font-normal">
+                  <input
+                    type="text"
+                    value={colFilters.itemName || ''}
+                    onChange={(e) => {
+                      setColFilters((prev) => ({ ...prev, itemName: e.target.value }));
+                      setPage(1);
+                    }}
+                    placeholder="Məhsul adı..."
+                    className="w-full min-w-[120px] h-7 rounded-lg border border-indigo-200/80 bg-white px-2 text-[11px] font-medium focus:border-fuchsia-500 focus:outline-none"
+                  />
+                </th>
+                {months.map((m) => (
+                  <th key={`sflt-${m.key}`} className="px-1.5 py-1.5 font-normal">
+                    <input
+                      type="text"
+                      value={colFilters[m.key] || ''}
+                      onChange={(e) => {
+                        setColFilters((prev) => ({ ...prev, [m.key]: e.target.value }));
+                        setPage(1);
+                      }}
+                      placeholder=">0"
+                      className="w-full min-w-[54px] h-7 rounded-lg border border-indigo-200/80 bg-white px-1.5 text-[11px] font-medium text-right focus:border-fuchsia-500 focus:outline-none"
+                    />
+                  </th>
+                ))}
+                <th className="sticky right-0 z-20 bg-indigo-50 px-2 py-1.5 border-l border-indigo-200 font-normal">
+                  <input
+                    type="text"
+                    value={colFilters.total || ''}
+                    onChange={(e) => {
+                      setColFilters((prev) => ({ ...prev, total: e.target.value }));
+                      setPage(1);
+                    }}
+                    placeholder=">100"
+                    className="w-full min-w-[70px] h-7 rounded-lg border border-indigo-300 bg-white px-2 text-[11px] font-bold text-right focus:border-fuchsia-500 focus:outline-none"
+                  />
                 </th>
               </tr>
             </thead>

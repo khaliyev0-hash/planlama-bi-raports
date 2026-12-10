@@ -68,30 +68,50 @@ app.post('/api/open-orders/summary', (req, res) => {
   res.json(openOrdersService.getSummary(req.body || {}));
 });
 
-// Rows (supports both GET & POST for large bulk itemCodes lists)
-app.get('/api/open-orders/rows', (req, res) => {
-  const { page, pageSize, sortBy, sortDir, ...filters } = req.query;
-  res.json(openOrdersService.getRows(filters, { page, pageSize, sortBy, sortDir }));
+// Rows (supports both GET & POST for large bulk itemCodes lists & custom date ranges)
+app.get('/api/open-orders/rows', async (req, res) => {
+  try {
+    const { page, pageSize, sortBy, sortDir, ...filters } = req.query;
+    const data = await openOrdersService.getRows(filters, { page, pageSize, sortBy, sortDir });
+    res.json(data);
+  } catch (err) {
+    console.error('Open orders rows error:', err);
+    res.status(400).json({ error: err.message });
+  }
 });
-app.post('/api/open-orders/rows', (req, res) => {
-  const { page, pageSize, sortBy, sortDir, ...filters } = req.body || {};
-  res.json(openOrdersService.getRows(filters, { page, pageSize, sortBy, sortDir }));
+app.post('/api/open-orders/rows', async (req, res) => {
+  try {
+    const { page, pageSize, sortBy, sortDir, ...filters } = req.body || {};
+    const data = await openOrdersService.getRows(filters, { page, pageSize, sortBy, sortDir });
+    res.json(data);
+  } catch (err) {
+    console.error('Open orders rows error:', err);
+    res.status(400).json({ error: err.message });
+  }
 });
 
 // Export native Excel (.xlsx) in exact SQL column order
-app.get('/api/open-orders/export', (req, res) => {
-  const buf = openOrdersService.exportExcel(req.query);
-  const stamp = new Date().toISOString().slice(0, 10);
-  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.setHeader('Content-Disposition', `attachment; filename="aciq_sifarisler_son5gun_${stamp}.xlsx"`);
-  res.send(buf);
+app.get('/api/open-orders/export', async (req, res) => {
+  try {
+    const buf = await openOrdersService.exportExcel(req.query);
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="aciq_sifarisler_${stamp}.xlsx"`);
+    res.send(buf);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
-app.post('/api/open-orders/export', (req, res) => {
-  const buf = openOrdersService.exportExcel(req.body || {});
-  const stamp = new Date().toISOString().slice(0, 10);
-  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.setHeader('Content-Disposition', `attachment; filename="aciq_sifarisler_son5gun_${stamp}.xlsx"`);
-  res.send(buf);
+app.post('/api/open-orders/export', async (req, res) => {
+  try {
+    const buf = await openOrdersService.exportExcel(req.body || {});
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="aciq_sifarisler_${stamp}.xlsx"`);
+    res.send(buf);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 // =========================================================

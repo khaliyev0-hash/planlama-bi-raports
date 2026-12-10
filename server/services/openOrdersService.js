@@ -167,6 +167,7 @@ class OpenOrdersService {
       rowCount: 0
     };
     this._syncPromise = null;
+    this.customRangeCache = new Map();
     this._loadDiskCache();
   }
 
@@ -471,9 +472,123 @@ class OpenOrdersService {
     };
   }
 
-  _applyFilters(filters = {}) {
+  _matchesColumnFilter(val, rawQuery, isNumeric = false) {
+    const q = String(rawQuery || '').trim();
+    if (!q) return true;
+    if (isNumeric) {
+      const num = Number(val);
+      const m = q.match(/^(>=|<=|!=|>|<|=)\s*(-?\d+(?:[.,]\d+)?)$/);
+      if (m) {
+        const op = m[1];
+        const target = Number(m[2].replace(',', '.'));
+        if (Number.isNaN(num) || Number.isNaN(target)) return false;
+        if (op === '>') return num > target;
+        if (op === '>=') return num >= target;
+        if (op === '<') return num < target;
+        if (op === '<=') return num <= target;
+        if (op === '=') return num === target;
+        if (op === '!=') return num !== target;
+      }
+    }
+    const strVal = val === null || val === undefined ? '' : String(val).toLowerCase();
+    const ql = q.toLowerCase();
+    if (strVal.includes(ql)) return true;
+    // Also support DD.MM.YYYY matching on YYYY-MM-DD date fields
+    if (/^\d{4}-\d{2}-\d{2}$/.test(strVal)) {
+      const az = `${strVal.slice(8, 10)}.${strVal.slice(5, 7)}.${strVal.slice(0, 4)}`;
+      if (az.includes(ql)) return true;
+    }
+    return false;
+  }
+
+  async _getSourceRows(filters = {}) {
+    const dateFrom = filters.dateFrom ? String(filters.dateFrom).trim().slice(0, 10) : '';
+    const dateTo = filters.dateTo ? String(filters.dateTo).trim().slice(0, 10) : '';
+    if (!dateFrom && !dateTo) {
+      return { rows: this.allRows, isCustomRange: false };
+    }
+
+    const effectiveFrom = dateFrom || dateTo;
+    const effectiveTo = dateTo || dateFrom;
+    const sortedWin = [...this.windowDates].sort();
+    const winMin = sortedWin[0];
+    const winMax = sortedWin[sortedWin.length - 1];
+
+    // If the requested range is completely within our 5-day RAM cache, serve instantly!
+    if (winMin && winMax && effectiveFrom >= winMin && effectiveTo <= winMax) {
+      return { rows: this.allRows, isCustomRange: false };
+    }
+
+    // Custom historical range: query SQL Server and cache in RAM
+    const parsedCodes = parseItemCodes(filters.itemCodes);
+    const cacheKey = JSON.stringify({
+      from: effectiveFrom,
+      to: effectiveTo,
+      codes: parsedCodes.map((c) => c.toLowerCase()).sort()
+    });
+    if (this.customRangeCache.has(cacheKey)) {
+      return { rows: this.customRangeCache.get(cacheKey), isCustomRange: true };
+    }
+
+    const t0 = Date.now();
+    const pool = await getPool();
+    const rows = [];
+
+    if (parsedCodes.length > 0) {
+      const chunkSize = 400;
+      for (let i = 0; i < parsedCodes.length; i += chunkSize) {
+        const chunk = parsedCodes.slice(i, i + chunkSize);
+        const req = pool.request();
+        req.input('d1', sql.Date, effectiveFrom);
+        req.input('d2', sql.Date, effectiveTo);
+        const placeholders = chunk.map((c, idx) => {
+          const pName = `csku${idx}`;
+          req.input(pName, sql.NVarChar(100), c);
+          return `@${pName}`;
+        });
+        const res = await req.query(`
+          SELECT ${SELECT_COLUMNS_SQL}
+          FROM vw_TS_ORFLINE_FOR_PLANNING WITH (NOLOCK)
+          WHERE [FIS TARIXI] >= @d1 AND [FIS TARIXI] <= @d2
+            AND [MEHSUL KODU] IN (${placeholders.join(',')})
+          OPTION (RECOMPILE)
+        `);
+        for (const r of res.recordset) rows.push(mapSqlRow(r));
+      }
+    } else {
+      // Safety cap: max 31 days when querying all products without SKU filter
+      const d1Ms = new Date(`${effectiveFrom}T00:00:00Z`).getTime();
+      const d2Ms = new Date(`${effectiveTo}T00:00:00Z`).getTime();
+      const daySpan = Math.round((d2Ms - d1Ms) / 86400000) + 1;
+      if (daySpan > 31) {
+        throw new Error('Bütün məhsullar üçün maksimum 31 günlük tarix aralığı seçilə bilər (daha uzun aralıq üçün Toplu Məhsul Kodu əlavə edin).');
+      }
+      const req = pool.request();
+      req.input('d1', sql.Date, effectiveFrom);
+      req.input('d2', sql.Date, effectiveTo);
+      const res = await req.query(`
+        SELECT ${SELECT_COLUMNS_SQL}
+        FROM vw_TS_ORFLINE_FOR_PLANNING WITH (NOLOCK)
+        WHERE [FIS TARIXI] >= @d1 AND [FIS TARIXI] <= @d2
+        OPTION (RECOMPILE)
+      `);
+      for (const r of res.recordset) rows.push(mapSqlRow(r));
+    }
+
+    if (this.customRangeCache.size >= 5) {
+      const firstKey = this.customRangeCache.keys().next().value;
+      this.customRangeCache.delete(firstKey);
+    }
+    this.customRangeCache.set(cacheKey, rows);
+    console.log(`[OpenOrders] Custom date range (${effectiveFrom}..${effectiveTo}): ${rows.length.toLocaleString()} rows in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+    return { rows, isCustomRange: true };
+  }
+
+  _applyFilters(filters = {}, sourceRows = null) {
     const {
       date,
+      dateFrom,
+      dateTo,
       orderStatus,
       docNo,
       store,
@@ -484,19 +599,44 @@ class OpenOrdersService {
       onlyOverdue,
       onlyPromo,
       search,
-      itemCodes
+      itemCodes,
+      columnFilters
     } = filters;
 
     const q = search ? String(search).trim().toLowerCase() : '';
     const docQ = docNo ? String(docNo).trim().toLowerCase() : '';
     const today = this.todayStr;
+    const dFrom = dateFrom ? String(dateFrom).trim().slice(0, 10) : '';
+    const dTo = dateTo ? String(dateTo).trim().slice(0, 10) : '';
 
     const parsedCodes = parseItemCodes(itemCodes);
     const itemCodeSet = parsedCodes.length > 0 ? new Set(parsedCodes.map((c) => c.toLowerCase())) : null;
 
-    return this.allRows.filter((r) => {
+    const numericColSet = new Set([
+      'orderQty',
+      'fulfilledQty',
+      'remainingQty',
+      'diffQty',
+      'orderAmount',
+      'fulfilledAmount',
+      'remainingAmount',
+      'dayDiff',
+      'inTransitStock',
+      'supplyTypeCode'
+    ]);
+
+    const activeColFilters =
+      columnFilters && typeof columnFilters === 'object'
+        ? Object.entries(columnFilters).filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+        : [];
+
+    const baseRows = sourceRows || this.allRows;
+
+    return baseRows.filter((r) => {
       if (itemCodeSet && !itemCodeSet.has(r.itemCode.toLowerCase())) return false;
-      if (date && date !== 'ALL' && r.fisDate !== date) return false;
+      if (dFrom && (!r.fisDate || r.fisDate < dFrom)) return false;
+      if (dTo && (!r.fisDate || r.fisDate > dTo)) return false;
+      if (!dFrom && !dTo && date && date !== 'ALL' && r.fisDate !== date) return false;
       if (orderStatus && orderStatus !== 'ALL' && r.orderStatus.toLowerCase() !== String(orderStatus).toLowerCase()) return false;
       if (docQ && !r.docNo.toLowerCase().includes(docQ) && !r.orderNo.toLowerCase().includes(docQ)) return false;
       if (store && store !== 'ALL' && r.storeCode !== store) return false;
@@ -522,6 +662,13 @@ class OpenOrdersService {
           r.supplierCode.toLowerCase().includes(q) ||
           r.fisDetail.toLowerCase().includes(q);
         if (!match) return false;
+      }
+      if (activeColFilters.length > 0) {
+        for (const [colKey, colVal] of activeColFilters) {
+          if (!this._matchesColumnFilter(r[colKey], colVal, numericColSet.has(colKey))) {
+            return false;
+          }
+        }
       }
       return true;
     });
@@ -614,8 +761,9 @@ class OpenOrdersService {
     };
   }
 
-  getRows(filters = {}, { page = 1, pageSize = 50, sortBy = 'fisDate', sortDir = 'desc' } = {}) {
-    const filtered = this._applyFilters(filters);
+  async getRows(filters = {}, { page = 1, pageSize = 50, sortBy = 'fisDate', sortDir = 'desc' } = {}) {
+    const { rows: sourceRows, isCustomRange } = await this._getSourceRows(filters);
+    const filtered = this._applyFilters(filters, sourceRows);
     const dir = sortDir === 'asc' ? 1 : -1;
 
     const numericFields = new Set([
@@ -651,6 +799,7 @@ class OpenOrdersService {
       page: p,
       pageSize: ps,
       totalPages: Math.max(1, Math.ceil(total / ps)),
+      isCustomRange,
       items
     };
   }
@@ -747,8 +896,9 @@ class OpenOrdersService {
     return '\uFEFF' + lines.join('\r\n');
   }
 
-  exportExcel(filters = {}) {
-    const filtered = this._applyFilters(filters);
+  async exportExcel(filters = {}) {
+    const { rows: sourceRows } = await this._getSourceRows(filters);
+    const filtered = this._applyFilters(filters, sourceRows);
     // Exact 1..33 column order matching vw_TS_ORFLINE_FOR_PLANNING
     const headers = [
       'MEHSUL KODU',

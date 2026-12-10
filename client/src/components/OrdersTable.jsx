@@ -74,9 +74,13 @@ export default function OrdersTable({
   onSort,
   onPageChange,
   onPageSizeChange,
+  columnFilters = {},
+  onColumnFilterChange,
+  onClearColumnFilters,
   loading
 }) {
   const [selectedRow, setSelectedRow] = useState(null);
+  const activeColFilterCount = Object.values(columnFilters).filter((v) => String(v || '').trim() !== '').length;
 
   useEffect(() => {
     if (!selectedRow) return;
@@ -104,6 +108,14 @@ export default function OrdersTable({
               <span className="font-mono-num rounded-full bg-gradient-to-r from-cyan-500 to-indigo-600 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-[0_2px_10px_rgba(6,182,212,0.35)]">
                 {formatNumber(total)} sətir
               </span>
+              {activeColFilterCount > 0 && (
+                <button
+                  onClick={onClearColumnFilters}
+                  className="inline-flex items-center gap-1 rounded-full bg-fuchsia-50 border border-fuchsia-300 px-2.5 py-0.5 text-[11px] font-bold text-fuchsia-700 hover:bg-fuchsia-100 cursor-pointer"
+                >
+                  🔍 {activeColFilterCount} sütun filtri <X className="h-3 w-3" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -151,6 +163,41 @@ export default function OrdersTable({
                 ))}
                 <th className="px-3 py-3 text-center w-9" />
               </tr>
+              {/* Excel-Style Per-Column Filter Row */}
+              {onColumnFilterChange && (
+                <tr className="bg-white/80 border-t border-indigo-200/70">
+                  {DB_COLUMNS.map((col) => {
+                    const val = columnFilters[col.key] || '';
+                    const isNum = col.align === 'right';
+                    return (
+                      <th key={`flt-${col.key}`} className="px-2 py-1.5 font-normal">
+                        <input
+                          type="text"
+                          value={val}
+                          onChange={(e) => onColumnFilterChange(col.key, e.target.value)}
+                          placeholder={isNum ? '>0 / =5...' : 'Filtr...'}
+                          className={`w-full min-w-[72px] h-7 rounded-lg border px-2 text-[11px] font-medium focus:outline-none transition-colors ${
+                            val.trim()
+                              ? 'border-fuchsia-400 bg-fuchsia-50/70 text-indigo-950 font-bold'
+                              : 'border-indigo-200/80 bg-white/90 text-slate-800 placeholder:text-slate-400 focus:border-cyan-500'
+                          }`}
+                        />
+                      </th>
+                    );
+                  })}
+                  <th className="px-2 py-1.5 text-center">
+                    {activeColFilterCount > 0 && (
+                      <button
+                        onClick={onClearColumnFilters}
+                        title="Bütün sütun filtrlərini təmizlə"
+                        className="rounded-md p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </th>
+                </tr>
+              )}
             </thead>
             <tbody className="divide-y divide-indigo-50 text-[12px] bg-white/90">
               {loading && items.length === 0 ? (

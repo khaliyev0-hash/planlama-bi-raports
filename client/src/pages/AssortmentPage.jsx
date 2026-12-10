@@ -86,6 +86,8 @@ export default function AssortmentPage() {
   const [onlyWithSales, setOnlyWithSales] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
+  const [colFilterInputs, setColFilterInputs] = useState({});
+  const [appliedColFilters, setAppliedColFilters] = useState({});
 
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState('');
@@ -110,6 +112,14 @@ export default function AssortmentPage() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setAppliedColFilters(colFilterInputs);
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [colFilterInputs]);
+
   const fetchRows = useCallback(
     async ({
       codes = activeItemCodes,
@@ -118,6 +128,7 @@ export default function AssortmentPage() {
       ord = orderOpen,
       ows = onlyWithStock,
       owsales = onlyWithSales,
+      cf = appliedColFilters,
       q = appliedSearch,
       p = page,
       ps = pageSize,
@@ -139,6 +150,7 @@ export default function AssortmentPage() {
             orderOpen: ord,
             onlyWithStock: ows,
             onlyWithSales: owsales,
+            columnFilters: cf,
             search: q,
             page: p,
             pageSize: ps,
@@ -161,7 +173,7 @@ export default function AssortmentPage() {
         setLoading(false);
       }
     },
-    [activeItemCodes, storeCode, supplyType, orderOpen, onlyWithStock, onlyWithSales, appliedSearch, page, pageSize, sortBy, sortDir]
+    [activeItemCodes, storeCode, supplyType, orderOpen, onlyWithStock, onlyWithSales, appliedColFilters, appliedSearch, page, pageSize, sortBy, sortDir]
   );
 
   useEffect(() => {
@@ -197,6 +209,8 @@ export default function AssortmentPage() {
     setOrderOpen('ALL');
     setOnlyWithStock(false);
     setOnlyWithSales(false);
+    setColFilterInputs({});
+    setAppliedColFilters({});
     setSearchInput('');
     setAppliedSearch('');
     setBulkText('');
@@ -218,6 +232,7 @@ export default function AssortmentPage() {
           orderOpen,
           onlyWithStock,
           onlyWithSales,
+          columnFilters: appliedColFilters,
           search: appliedSearch,
           sortBy,
           sortDir
@@ -252,6 +267,7 @@ export default function AssortmentPage() {
   const items = rowsData?.items || [];
   const total = rowsData?.total || 0;
   const totalPages = rowsData?.totalPages || 1;
+  const activeColCount = Object.values(colFilterInputs).filter((v) => String(v || '').trim() !== '').length;
   const hasActiveFilters =
     activeItemCodes.length > 0 ||
     storeCode !== 'ALL' ||
@@ -259,6 +275,7 @@ export default function AssortmentPage() {
     orderOpen !== 'ALL' ||
     onlyWithStock ||
     onlyWithSales ||
+    activeColCount > 0 ||
     appliedSearch !== '';
 
   return (
@@ -599,6 +616,28 @@ export default function AssortmentPage() {
                     </span>
                   </th>
                 ))}
+              </tr>
+              {/* Excel-Style Per-Column Filter Row */}
+              <tr className="bg-white/85 border-t border-indigo-200/70">
+                {ASSORTMENT_COLUMNS.map((col) => {
+                  const val = colFilterInputs[col.key] || '';
+                  const isNum = col.align === 'right';
+                  return (
+                    <th key={`flt-${col.key}`} className="px-2 py-1.5 font-normal">
+                      <input
+                        type="text"
+                        value={val}
+                        onChange={(e) => setColFilterInputs((prev) => ({ ...prev, [col.key]: e.target.value }))}
+                        placeholder={isNum ? '>0 / =5...' : 'Filtr...'}
+                        className={`w-full min-w-[70px] h-7 rounded-lg border px-2 text-[11px] font-medium focus:outline-none ${
+                          val.trim()
+                            ? 'border-fuchsia-400 bg-fuchsia-50/70 text-indigo-950 font-bold'
+                            : 'border-indigo-200/80 bg-white/90 text-slate-800 placeholder:text-slate-400 focus:border-cyan-500'
+                        }`}
+                      />
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-indigo-50 text-[12px] bg-white/90">

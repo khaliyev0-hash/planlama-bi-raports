@@ -17,6 +17,8 @@ import { formatDateAZ, formatShortDate, formatTimeAgo, formatNumber } from '../u
 
 const DEFAULT_FILTERS = {
   date: 'ALL',
+  dateFrom: '',
+  dateTo: '',
   orderStatus: 'ALL',
   docNo: '',
   store: 'ALL',
@@ -46,6 +48,11 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [searchInput, setSearchInput] = useState('');
   const [docNoInput, setDocNoInput] = useState('');
+  const [draftDateFrom, setDraftDateFrom] = useState('');
+  const [draftDateTo, setDraftDateTo] = useState('');
+  const [columnFilterInputs, setColumnFilterInputs] = useState({});
+  const [appliedColumnFilters, setAppliedColumnFilters] = useState({});
+  const [rangeError, setRangeError] = useState(null);
   const [filterOptions, setFilterOptions] = useState({
     stores: [],
     suppliers: [],
@@ -79,9 +86,22 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
     return () => clearTimeout(t);
   }, [searchInput, docNoInput]);
 
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setAppliedColumnFilters(columnFilterInputs);
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [columnFilterInputs]);
+
   const filterPayload = useMemo(() => {
     const payload = {};
-    if (filters.date !== 'ALL') payload.date = filters.date;
+    if (filters.dateFrom || filters.dateTo) {
+      if (filters.dateFrom) payload.dateFrom = filters.dateFrom;
+      if (filters.dateTo) payload.dateTo = filters.dateTo;
+    } else if (filters.date !== 'ALL') {
+      payload.date = filters.date;
+    }
     if (filters.orderStatus !== 'ALL') payload.orderStatus = filters.orderStatus;
     if (filters.docNo.trim()) payload.docNo = filters.docNo.trim();
     if (filters.store !== 'ALL') payload.store = filters.store;
@@ -90,8 +110,13 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
     if (filters.orderType !== 'ALL') payload.orderType = filters.orderType;
     if (filters.search.trim()) payload.search = filters.search.trim();
     if (filters.itemCodes.length > 0) payload.itemCodes = filters.itemCodes;
+    const cleanCols = {};
+    for (const [k, v] of Object.entries(appliedColumnFilters)) {
+      if (String(v || '').trim() !== '') cleanCols[k] = String(v).trim();
+    }
+    if (Object.keys(cleanCols).length > 0) payload.columnFilters = cleanCols;
     return payload;
-  }, [filters]);
+  }, [filters, appliedColumnFilters]);
 
   const fetchDashboardData = useCallback(async () => {
     try {
@@ -118,7 +143,12 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
       ]);
 
       setFilterOptions(optJson || { stores: [], suppliers: [], supplyTypes: [], orderTypes: [] });
-      setRowsData(rowJson);
+      if (!rowRes.ok) {
+        setRangeError(rowJson?.error || 'Tarix sorğusu uğursuz oldu');
+      } else {
+        setRangeError(null);
+        setRowsData(rowJson);
+      }
       if (statusJson) {
         onSyncStatusUpdate(statusJson);
       }
@@ -253,6 +283,8 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
 
   const hasActiveFilters =
     filters.date !== 'ALL' ||
+    filters.dateFrom !== '' ||
+    filters.dateTo !== '' ||
     filters.orderStatus !== 'ALL' ||
     filters.docNo.trim() !== '' ||
     filters.store !== 'ALL' ||
@@ -260,14 +292,50 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
     filters.supplyType !== 'ALL' ||
     filters.orderType !== 'ALL' ||
     filters.search.trim() !== '' ||
-    filters.itemCodes.length > 0;
+    filters.itemCodes.length > 0 ||
+    Object.values(columnFilterInputs).some((v) => String(v || '').trim() !== '');
 
   const resetFilters = () => {
     setFilters(DEFAULT_FILTERS);
     setSearchInput('');
     setDocNoInput('');
+    setDraftDateFrom('');
+    setDraftDateTo('');
+    setColumnFilterInputs({});
+    setAppliedColumnFilters({});
+    setRangeError(null);
     setBulkText('');
     setBulkToast(null);
+    setPage(1);
+  };
+
+  const handleApplyDateRange = () => {
+    if (!draftDateFrom && !draftDateTo) return;
+    setLoading(true);
+    setFilters((prev) => ({
+      ...prev,
+      date: 'ALL',
+      dateFrom: draftDateFrom || draftDateTo,
+      dateTo: draftDateTo || draftDateFrom
+    }));
+    setPage(1);
+  };
+
+  const handleClearDateRange = () => {
+    setDraftDateFrom('');
+    setDraftDateTo('');
+    setRangeError(null);
+    setFilters((prev) => ({ ...prev, dateFrom: '', dateTo: '' }));
+    setPage(1);
+  };
+
+  const handleColumnFilterChange = (colKey, value) => {
+    setColumnFilterInputs((prev) => ({ ...prev, [colKey]: value }));
+  };
+
+  const handleClearColumnFilters = () => {
+    setColumnFilterInputs({});
+    setAppliedColumnFilters({});
     setPage(1);
   };
 
@@ -381,10 +449,10 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
         </div>
       )}
 
-      {syncStatus?.status === 'error' && (
+      {(syncStatus?.status === 'error' || rangeError) && (
         <div className="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 flex items-center gap-3 text-xs text-rose-800 font-semibold">
           <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
-          <span>⚠️ SQL bağlantısında xəta baş verdi: {syncStatus.error}</span>
+          <span>⚠️ {rangeError || `SQL bağlantısında xəta baş verdi: ${syncStatus.error}`}</span>
         </div>
       )}
 
@@ -396,9 +464,14 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
               📅 Fiş Tarixi:
             </span>
             <button
-              onClick={() => updateFilter('date', 'ALL')}
+              onClick={() => {
+                setDraftDateFrom('');
+                setDraftDateTo('');
+                setFilters((prev) => ({ ...prev, date: 'ALL', dateFrom: '', dateTo: '' }));
+                setPage(1);
+              }}
               className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                filters.date === 'ALL'
+                filters.date === 'ALL' && !filters.dateFrom && !filters.dateTo
                   ? 'neon-btn-cyan text-white'
                   : 'bg-white text-slate-700 border border-slate-200 hover:border-cyan-400 hover:bg-cyan-50/60'
               }`}
@@ -407,11 +480,21 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
             </button>
             {windowDates.map((d) => {
               const isLoaded = (syncStatus?.loadedDates || []).includes(d);
-              const isSelected = filters.date === d;
+              const isSelected = filters.date === d && !filters.dateFrom && !filters.dateTo;
               return (
                 <button
                   key={d}
-                  onClick={() => updateFilter('date', isSelected ? 'ALL' : d)}
+                  onClick={() => {
+                    setDraftDateFrom('');
+                    setDraftDateTo('');
+                    setFilters((prev) => ({
+                      ...prev,
+                      date: isSelected ? 'ALL' : d,
+                      dateFrom: '',
+                      dateTo: ''
+                    }));
+                    setPage(1);
+                  }}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-mono-num font-bold transition-all cursor-pointer ${
                     isSelected
                       ? 'neon-btn-cyan text-white'
@@ -425,6 +508,42 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
                 </button>
               );
             })}
+
+            {/* Custom All-Dates Range Picker */}
+            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/60 px-2.5 py-1">
+              <span className="text-[11px] font-bold text-indigo-700">📆 Tarix Aralığı:</span>
+              <input
+                type="date"
+                value={draftDateFrom}
+                onChange={(e) => setDraftDateFrom(e.target.value)}
+                title="Başlanğıc tarixi"
+                className="h-7 rounded-lg border border-indigo-200 bg-white px-2 text-[11px] font-mono-num font-bold text-slate-700 focus:border-cyan-500 focus:outline-none"
+              />
+              <span className="text-xs font-bold text-slate-400">—</span>
+              <input
+                type="date"
+                value={draftDateTo}
+                onChange={(e) => setDraftDateTo(e.target.value)}
+                title="Bitiş tarixi"
+                className="h-7 rounded-lg border border-indigo-200 bg-white px-2 text-[11px] font-mono-num font-bold text-slate-700 focus:border-cyan-500 focus:outline-none"
+              />
+              <button
+                onClick={handleApplyDateRange}
+                disabled={!draftDateFrom && !draftDateTo}
+                className="neon-btn-cyan rounded-lg px-2.5 py-1 text-[11px] font-bold text-white disabled:opacity-40 cursor-pointer"
+              >
+                Gətir
+              </button>
+              {(filters.dateFrom || filters.dateTo) && (
+                <button
+                  onClick={handleClearDateRange}
+                  title="Tarix aralığını ləğv et"
+                  className="rounded-lg p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -656,6 +775,9 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
           setPageSize(ps);
           setPage(1);
         }}
+        columnFilters={columnFilterInputs}
+        onColumnFilterChange={handleColumnFilterChange}
+        onClearColumnFilters={handleClearColumnFilters}
         loading={loading}
       />
     </div>

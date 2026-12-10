@@ -428,6 +428,28 @@ class AssortmentService {
     return entry;
   }
 
+  _matchesColFilter(val, rawQuery, isNumeric = false) {
+    const q = String(rawQuery || '').trim();
+    if (!q) return true;
+    if (isNumeric) {
+      const num = Number(val);
+      const m = q.match(/^(>=|<=|!=|>|<|=)\s*(-?\d+(?:[.,]\d+)?)$/);
+      if (m) {
+        const op = m[1];
+        const target = Number(m[2].replace(',', '.'));
+        if (Number.isNaN(num) || Number.isNaN(target)) return false;
+        if (op === '>') return num > target;
+        if (op === '>=') return num >= target;
+        if (op === '<') return num < target;
+        if (op === '<=') return num <= target;
+        if (op === '=') return num === target;
+        if (op === '!=') return num !== target;
+      }
+    }
+    const strVal = val === null || val === undefined ? '' : String(val).toLowerCase();
+    return strVal.includes(q.toLowerCase());
+  }
+
   async getRows({
     itemCodes,
     storeCode = 'ALL',
@@ -436,6 +458,7 @@ class AssortmentService {
     orderOpen = 'ALL',
     onlyWithStock = false,
     onlyWithSales = false,
+    columnFilters = {},
     page = 1,
     pageSize = 50,
     sortBy = 'itemCode',
@@ -451,14 +474,6 @@ class AssortmentService {
       force
     });
 
-    let sorted = [...entry.rows];
-    if (onlyWithStock) {
-      sorted = sorted.filter((r) => (Number(r.stockQty) || 0) > 0);
-    }
-    if (onlyWithSales) {
-      sorted = sorted.filter((r) => (Number(r.sales1yQty) || 0) > 0);
-    }
-    const dir = sortDir === 'asc' ? 1 : -1;
     const numericFields = new Set([
       'storeCode',
       'boxQty',
@@ -470,6 +485,25 @@ class AssortmentService {
       'sales1yQty',
       'purchasePrice'
     ]);
+
+    const activeCols =
+      columnFilters && typeof columnFilters === 'object'
+        ? Object.entries(columnFilters).filter(([, v]) => String(v || '').trim() !== '')
+        : [];
+
+    let sorted = [...entry.rows];
+    if (onlyWithStock) {
+      sorted = sorted.filter((r) => (Number(r.stockQty) || 0) > 0);
+    }
+    if (onlyWithSales) {
+      sorted = sorted.filter((r) => (Number(r.sales1yQty) || 0) > 0);
+    }
+    if (activeCols.length > 0) {
+      sorted = sorted.filter((r) =>
+        activeCols.every(([k, v]) => this._matchesColFilter(r[k], v, numericFields.has(k)))
+      );
+    }
+    const dir = sortDir === 'asc' ? 1 : -1;
 
     sorted.sort((a, b) => {
       const av = a[sortBy];
@@ -506,6 +540,7 @@ class AssortmentService {
     orderOpen = 'ALL',
     onlyWithStock = false,
     onlyWithSales = false,
+    columnFilters = {},
     sortBy = 'itemCode',
     sortDir = 'asc'
   } = {}) {
@@ -517,14 +552,6 @@ class AssortmentService {
       orderOpen
     });
 
-    let sorted = [...entry.rows];
-    if (onlyWithStock) {
-      sorted = sorted.filter((r) => (Number(r.stockQty) || 0) > 0);
-    }
-    if (onlyWithSales) {
-      sorted = sorted.filter((r) => (Number(r.sales1yQty) || 0) > 0);
-    }
-    const dir = sortDir === 'asc' ? 1 : -1;
     const numericFields = new Set([
       'storeCode',
       'boxQty',
@@ -536,6 +563,24 @@ class AssortmentService {
       'sales1yQty',
       'purchasePrice'
     ]);
+    const activeCols =
+      columnFilters && typeof columnFilters === 'object'
+        ? Object.entries(columnFilters).filter(([, v]) => String(v || '').trim() !== '')
+        : [];
+
+    let sorted = [...entry.rows];
+    if (onlyWithStock) {
+      sorted = sorted.filter((r) => (Number(r.stockQty) || 0) > 0);
+    }
+    if (onlyWithSales) {
+      sorted = sorted.filter((r) => (Number(r.sales1yQty) || 0) > 0);
+    }
+    if (activeCols.length > 0) {
+      sorted = sorted.filter((r) =>
+        activeCols.every(([k, v]) => this._matchesColFilter(r[k], v, numericFields.has(k)))
+      );
+    }
+    const dir = sortDir === 'asc' ? 1 : -1;
 
     sorted.sort((a, b) => {
       const av = a[sortBy];
