@@ -71,12 +71,20 @@ app.post('/api/open-orders/column-values', async (req, res) => {
   }
 });
 
-// Summary (supports both GET & POST for large bulk itemCodes lists)
-app.get('/api/open-orders/summary', (req, res) => {
-  res.json(openOrdersService.getSummary(req.query));
+// Summary (supports both GET & POST for large bulk itemCodes lists & custom date ranges)
+app.get('/api/open-orders/summary', async (req, res) => {
+  try {
+    res.json(await openOrdersService.getSummary(req.query));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
-app.post('/api/open-orders/summary', (req, res) => {
-  res.json(openOrdersService.getSummary(req.body || {}));
+app.post('/api/open-orders/summary', async (req, res) => {
+  try {
+    res.json(await openOrdersService.getSummary(req.body || {}));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 // Rows (supports both GET & POST for large bulk itemCodes lists & custom date ranges)

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Sun, Moon, Radio, Sparkles } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import OpenOrdersPage from './pages/OpenOrdersPage';
 import StoreSalesPage from './pages/StoreSalesPage';
@@ -6,15 +7,40 @@ import AssortmentPage from './pages/AssortmentPage';
 import OrderPage from './pages/OrderPage';
 import PlanogramPage from './pages/PlanogramPage';
 
+const MODULE_META = {
+  'open-orders': {
+    title: 'PLANLAMA BI INTELLIGENCE',
+    subtitle: 'Açıq Sifarişlər, Stok və Tədarük Təhlili Platforması'
+  },
+  'store-sales': {
+    title: 'PLANLAMA BI INTELLIGENCE',
+    subtitle: '1 İllik Mağaza × Məhsul Aylıq Satış Təhlili Platforması'
+  },
+  assortment: {
+    title: 'PLANLAMA BI INTELLIGENCE',
+    subtitle: 'Mağaza Assortiment, Stok, Satış və Alış Qiyməti Bazası'
+  },
+  order: {
+    title: 'PLANLAMA BI INTELLIGENCE',
+    subtitle: 'Büdcə, Qutu və Avtomatik Ağıllı Sifariş Planlama Sistemi'
+  },
+  planogram: {
+    title: 'PLANLAMA BI INTELLIGENCE',
+    subtitle: '3D Virtual Təşhir & Mağaza Rəfi Planogram Studiyası'
+  }
+};
+
 export default function App() {
   const [activeModule, setActiveModule] = useState('open-orders');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [syncStatus, setSyncStatus] = useState(null);
   const [darkMode, setDarkMode] = useState(() => {
     try {
-      return localStorage.getItem('planlama_bi_theme') === 'dark';
+      const saved = localStorage.getItem('planlama_bi_theme');
+      // Default to Midnight Intelligence Dark Mode unless user explicitly chose light
+      return saved ? saved === 'dark' : true;
     } catch {
-      return false;
+      return true;
     }
   });
 
@@ -29,30 +55,78 @@ export default function App() {
     }
   }, [darkMode]);
 
+  const meta = MODULE_META[activeModule] || MODULE_META['open-orders'];
+  const isSyncing = syncStatus?.status === 'syncing';
+
   return (
-    <div className="min-h-screen flex bg-[#F4F7FF] text-slate-900 bi-bg-mesh">
+    <div className="min-h-screen flex bg-[#F3F6FB] text-slate-900 bi-bg-mesh">
       <Sidebar
         activeModule={activeModule}
         onSelectModule={setActiveModule}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
         syncStatus={syncStatus}
-        darkMode={darkMode}
-        onToggleDarkMode={() => setDarkMode((d) => !d)}
       />
 
-      <main className="flex-1 min-w-0 h-screen overflow-y-auto px-5 sm:px-7 lg:px-8 pt-6">
-        {activeModule === 'open-orders' && (
-          <OpenOrdersPage
-            syncStatus={syncStatus}
-            onSyncStatusUpdate={setSyncStatus}
-          />
-        )}
-        {activeModule === 'store-sales' && <StoreSalesPage />}
-        {activeModule === 'assortment' && <AssortmentPage />}
-        {activeModule === 'order' && <OrderPage />}
-        {activeModule === 'planogram' && <PlanogramPage />}
-      </main>
+      <div className="flex-1 min-w-0 h-screen flex flex-col overflow-hidden">
+        {/* Global Intelligence Top Command Bar (matching Tamstore Promo Intelligence) */}
+        <header className="intel-topbar shrink-0 h-[58px] px-5 border-b border-slate-200 bg-white/90 backdrop-blur-md flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-[14px] font-extrabold tracking-wide text-slate-900 uppercase truncate leading-tight">
+              {meta.title}
+            </h1>
+            <p className="text-[10.5px] text-slate-500 truncate mt-0.5 font-medium">
+              {meta.subtitle}
+            </p>
+          </div>
+
+          {/* Center Decorative Telemetry Capsule */}
+          <div className="hidden xl:flex flex-1 max-w-xl items-center justify-center">
+            <div className="intel-banner-bar w-full h-8 rounded-full px-4 flex items-center justify-between text-[11px] font-medium text-slate-300">
+              <span className="inline-flex items-center gap-1.5 text-amber-400 font-semibold">
+                <Sparkles className="h-3.5 w-3.5" />
+                Live SQL Intelligence
+              </span>
+              <span className="font-mono-num text-[10.5px] text-sky-400 font-bold">
+                {syncStatus?.rowCount
+                  ? `${syncStatus.rowCount.toLocaleString()} aktiv sifariş sətri`
+                  : 'SQL Server · Ltamstore'}
+              </span>
+            </div>
+          </div>
+
+          {/* Right Controls */}
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 px-2.5 py-1.5 text-[11px] font-bold text-emerald-500">
+              <Radio className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : 'animate-pulse'}`} />
+              {isSyncing ? 'Sinxronlaşır' : 'Canlı Ekran'}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              title={darkMode ? 'Gündüz rejiminə keç' : 'Gecə rejiminə keç'}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-amber-400 hover:border-sky-400 transition-colors cursor-pointer"
+            >
+              {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-indigo-600" />}
+            </button>
+          </div>
+        </header>
+
+        {/* Scrollable Workspace Content */}
+        <main className="flex-1 min-w-0 overflow-y-auto px-5 sm:px-6 pt-4 pb-6">
+          {activeModule === 'open-orders' && (
+            <OpenOrdersPage
+              syncStatus={syncStatus}
+              onSyncStatusUpdate={setSyncStatus}
+            />
+          )}
+          {activeModule === 'store-sales' && <StoreSalesPage />}
+          {activeModule === 'assortment' && <AssortmentPage />}
+          {activeModule === 'order' && <OrderPage />}
+          {activeModule === 'planogram' && <PlanogramPage />}
+        </main>
+      </div>
     </div>
   );
 }

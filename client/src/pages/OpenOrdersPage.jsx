@@ -12,10 +12,15 @@ import {
   Database,
   Calendar,
   Clock,
-  FileText
+  FileText,
+  TrendingUp,
+  Activity,
+  Target,
+  Wallet,
+  Store
 } from 'lucide-react';
 import OrdersTable from '../components/OrdersTable';
-import { formatDateAZ, formatShortDate, formatTimeAgo, formatNumber } from '../utils/formatters';
+import { formatDateAZ, formatShortDate, formatTimeAgo, formatNumber, formatCurrency } from '../utils/formatters';
 
 const DEFAULT_FILTERS = {
   date: 'ALL',
@@ -66,6 +71,7 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
   const [bulkToast, setBulkToast] = useState(null);
 
   const [rowsData, setRowsData] = useState(null);
+  const [summaryData, setSummaryData] = useState(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [sortBy, setSortBy] = useState('fisDate');
@@ -126,9 +132,14 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
 
   const fetchDashboardData = useCallback(async () => {
     try {
-      const [statusRes, optRes, rowRes] = await Promise.all([
+      const [statusRes, optRes, sumRes, rowRes] = await Promise.all([
         fetch('/api/open-orders/sync-status'),
         fetch('/api/open-orders/filters'),
+        fetch('/api/open-orders/summary', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(filterPayload)
+        }),
         fetch('/api/open-orders/rows', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -142,13 +153,17 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
         })
       ]);
 
-      const [statusJson, optJson, rowJson] = await Promise.all([
+      const [statusJson, optJson, sumJson, rowJson] = await Promise.all([
         statusRes.json(),
         optRes.json(),
+        sumRes.json(),
         rowRes.json()
       ]);
 
       setFilterOptions(optJson || { stores: [], suppliers: [], supplyTypes: [], orderTypes: [] });
+      if (sumRes.ok && sumJson?.kpis) {
+        setSummaryData(sumJson.kpis);
+      }
       if (!rowRes.ok) {
         setRangeError(rowJson?.error || 'Tarix sorğusu uğursuz oldu');
       } else {
@@ -784,6 +799,100 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
           </div>
         )}
       </div>
+
+      {/* 5 Glowing Sparkline Intelligence KPI Cards (matching Tamstore Promo Intelligence) */}
+      {summaryData && (
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+          {[
+            {
+              label: 'TOPLAM SİFARİŞ SƏTRİ',
+              value: formatNumber(summaryData.totalLines),
+              sub: `${formatNumber(summaryData.totalOrders)} unikal sifariş`,
+              topBar: 'bg-blue-500',
+              dot: 'bg-blue-400',
+              iconBg: 'bg-blue-500/15 text-blue-400 border-blue-500/30',
+              stroke: '#3B82F6',
+              Icon: TrendingUp,
+              path: 'M0,26 Q20,18 40,22 T80,14 T120,18 T160,8 T200,14'
+            },
+            {
+              label: 'AÇIQ SİFARİŞLƏR',
+              value: formatNumber(summaryData.openLines),
+              sub: `Kapalı: ${formatNumber(summaryData.closedLines)}`,
+              topBar: 'bg-emerald-500',
+              dot: 'bg-emerald-400',
+              iconBg: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+              stroke: '#10B981',
+              Icon: Activity,
+              path: 'M0,22 Q25,24 50,18 T100,14 T150,10 T200,12'
+            },
+            {
+              label: 'QARŞILANMA FAİZİ',
+              value: `${summaryData.fulfillmentRate}%`,
+              sub: `Gələn: ${formatNumber(summaryData.totalFulfilledQty)} əd`,
+              topBar: 'bg-cyan-400',
+              dot: 'bg-cyan-400',
+              iconBg: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
+              stroke: '#06B6D4',
+              Icon: Target,
+              path: 'M0,28 L45,23 L90,19 L145,13 L200,7'
+            },
+            {
+              label: 'QALIQ MƏBLƏĞ',
+              value: formatCurrency(summaryData.totalRemainingAmount, 0),
+              sub: `Ümumi: ${formatCurrency(summaryData.totalOrderAmount, 0)}`,
+              topBar: 'bg-teal-400',
+              dot: 'bg-teal-400',
+              iconBg: 'bg-teal-500/15 text-teal-400 border-teal-500/30',
+              stroke: '#14B8A6',
+              Icon: Wallet,
+              path: 'M0,24 Q30,26 60,16 T120,20 T170,10 T200,16'
+            },
+            {
+              label: 'MAĞAZA ƏHATƏSİ',
+              value: `${formatNumber(summaryData.totalStores)}`,
+              sub: `${formatNumber(summaryData.totalSuppliers)} təchizatçı · ${formatNumber(summaryData.totalItems)} SKU`,
+              topBar: 'bg-rose-500',
+              dot: 'bg-rose-400',
+              iconBg: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+              stroke: '#F43F5E',
+              Icon: Store,
+              path: 'M0,22 Q35,14 70,22 T140,16 T200,12'
+            }
+          ].map((k) => {
+            const Icon = k.Icon;
+            return (
+              <div key={k.label} className="intel-kpi-card p-3.5 flex flex-col justify-between">
+                <div className={`absolute top-0 left-0 right-0 h-[2px] ${k.topBar} opacity-90`} />
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[9.5px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                      <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${k.dot}`} />
+                      {k.label}
+                    </div>
+                    <div className="font-mono-num text-xl font-extrabold text-slate-900 mt-1.5 leading-none tracking-tight">
+                      {k.value}
+                    </div>
+                  </div>
+                  <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${k.iconBg}`}>
+                    <Icon className="h-3.5 w-3.5" />
+                  </div>
+                </div>
+                <svg viewBox="0 0 200 32" className="w-full h-7 mt-2 overflow-visible" preserveAspectRatio="none">
+                  <path
+                    d={k.path}
+                    fill="none"
+                    stroke={k.stroke}
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <div className="text-[10px] text-slate-500 font-medium truncate mt-0.5">{k.sub}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Full-Height Enterprise Data Table */}
       <OrdersTable

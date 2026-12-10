@@ -744,8 +744,9 @@ class OpenOrdersService {
     };
   }
 
-  getSummary(filters = {}) {
-    const filtered = this._applyFilters(filters);
+  async getSummary(filters = {}) {
+    const { rows: sourceRows } = await this._getSourceRows(filters);
+    const filtered = this._applyFilters(filters, sourceRows);
 
     const orderSet = new Set();
     const storeSet = new Set();

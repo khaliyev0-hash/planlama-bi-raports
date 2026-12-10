@@ -16,42 +16,39 @@
   }
 }
 
-/* Precision Analytical Scrollbars */
+/* Precision Scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.45);
+  background: rgba(148, 163, 184, 0.35);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.7);
+  background: rgba(56, 189, 248, 0.55);
 }
 
-/* Clean Enterprise Analytics Canvas (Light) */
+/* Light Mode Canvas */
 .bi-bg-mesh {
-  background-color: #F4F6FA;
+  background-color: #F3F6FB;
   background-image:
-    radial-gradient(ellipse 70% 35% at 50% -10%, rgba(37, 99, 235, 0.06), transparent 65%);
+    radial-gradient(ellipse 65% 35% at 50% -10%, rgba(37, 99, 235, 0.08), transparent 65%);
   background-attachment: fixed;
 }
 
-/* Elevated Analytical Surface Card */
+/* Base Card */
 .bi-card {
   position: relative;
   background: #FFFFFF;
   border: 1px solid #E2E8F0;
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 8px 24px -12px rgba(15, 23, 42, 0.07);
+  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.06);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
 
-/* Subtle top hairline accent for primary analytical containers */
 .bi-card-neon::before {
   content: '';
   position: absolute;
@@ -59,65 +56,75 @@
   left: 0;
   right: 0;
   height: 2px;
-  background: linear-gradient(90deg, rgba(37, 99, 235, 0.75) 0%, rgba(6, 182, 212, 0.65) 50%, transparent 100%);
-  opacity: 0.7;
+  background: linear-gradient(90deg, #2563EB 0%, #06B6D4 45%, #10B981 100%);
+  opacity: 0.85;
   pointer-events: none;
 }
 
-.bi-card:hover {
-  border-color: #CBD5E1;
-}
-
-/* Executive Analytical Action Buttons */
+/* Intelligence Buttons */
 .neon-btn-cyan {
-  background: linear-gradient(180deg, #2563EB 0%, #1D4ED8 100%);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: linear-gradient(135deg, #2563EB 0%, #3B82F6 100%);
+  box-shadow: 0 4px 16px -3px rgba(37, 99, 235, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 .neon-btn-cyan:hover {
-  background: linear-gradient(180deg, #3B82F6 0%, #2563EB 100%);
-  box-shadow: 0 4px 12px -2px rgba(37, 99, 235, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  background: linear-gradient(135deg, #3B82F6 0%, #60A5FA 100%);
+  box-shadow: 0 6px 20px -3px rgba(59, 130, 246, 0.65);
 }
 
 .neon-btn-violet {
-  background: linear-gradient(180deg, #4F46E5 0%, #4338CA 100%);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: linear-gradient(135deg, #6366F1 0%, #7C3AED 100%);
+  box-shadow: 0 4px 16px -3px rgba(124, 58, 237, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 .neon-btn-violet:hover {
-  background: linear-gradient(180deg, #6366F1 0%, #4F46E5 100%);
-  box-shadow: 0 4px 12px -2px rgba(79, 70, 229, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  background: linear-gradient(135deg, #818CF8 0%, #8B5CF6 100%);
 }
 
 .neon-btn-emerald {
-  background: linear-gradient(180deg, #059669 0%, #047857 100%);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: linear-gradient(135deg, #059669 0%, #10B981 100%);
+  box-shadow: 0 4px 16px -3px rgba(16, 185, 129, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 .neon-btn-emerald:hover {
-  background: linear-gradient(180deg, #10B981 0%, #059669 100%);
-  box-shadow: 0 4px 12px -2px rgba(16, 185, 129, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  background: linear-gradient(135deg, #10B981 0%, #34D399 100%);
 }
 
 .neon-btn-amber {
-  background: linear-gradient(180deg, #D97706 0%, #B45309 100%);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: linear-gradient(135deg, #D97706 0%, #F59E0B 100%);
+  box-shadow: 0 4px 16px -3px rgba(245, 158, 11, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 .neon-btn-amber:hover {
-  background: linear-gradient(180deg, #F59E0B 0%, #D97706 100%);
-  box-shadow: 0 4px 12px -2px rgba(217, 119, 6, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  background: linear-gradient(135deg, #F59E0B 0%, #FBBF24 100%);
 }
 
-/* Clean Authoritative Heading Text */
+/* Signature Midnight Telemetry Banner Bar */
+.intel-banner-bar {
+  background: linear-gradient(90deg, rgba(30, 41, 59, 0.55) 0%, rgba(180, 120, 40, 0.22) 35%, rgba(14, 165, 233, 0.22) 70%, rgba(30, 41, 59, 0.55) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+}
+
+/* Glowing Sparkline KPI Card */
+.intel-kpi-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  transition: transform 0.15s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.intel-kpi-card:hover {
+  transform: translateY(-1px);
+}
+
 .text-neon-grad {
   color: #0F172A;
 }
 
-/* Crisp Table Zebra & Hover (Light) */
 tbody tr:nth-child(even) {
   background-color: rgba(248, 250, 252, 0.65);
 }
 
 @keyframes livePulse {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65);
   }
   50% {
     box-shadow: 0 0 0 5px rgba(16, 185, 129, 0);
@@ -125,32 +132,33 @@ tbody tr:nth-child(even) {
 }
 
 .neon-dot-live {
-  animation: livePulse 2.2s ease-in-out infinite;
+  animation: livePulse 2s ease-in-out infinite;
 }
 
 /* =========================================================
-   OBSIDIAN ANALYTICS DARK MODE (BLOOMBERG / LINEAR GRADE)
+   TAMSTORE MIDNIGHT INTELLIGENCE THEME (DARK MODE)
    ========================================================= */
 html.dark body {
-  background-color: #090D16;
+  background-color: #050914;
   color: #E2E8F0;
 }
 
 html.dark ::-webkit-scrollbar-track {
-  background: #0B101B;
+  background: #060B17;
 }
-
 html.dark ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.38);
+  background: rgba(56, 189, 248, 0.25);
 }
 html.dark ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.55);
+  background: rgba(56, 189, 248, 0.48);
 }
 
 html.dark .bi-bg-mesh {
-  background-color: #090D16 !important;
+  background-color: #050914 !important;
   background-image:
-    radial-gradient(ellipse 65% 32% at 50% -8%, rgba(56, 189, 248, 0.08), transparent 65%) !important;
+    radial-gradient(ellipse 60% 35% at 20% 0%, rgba(37, 99, 235, 0.14), transparent 62%),
+    radial-gradient(ellipse 50% 30% at 85% 5%, rgba(6, 182, 212, 0.10), transparent 60%),
+    radial-gradient(ellipse 50% 35% at 50% 100%, rgba(99, 102, 241, 0.08), transparent 65%) !important;
 }
 
 html.dark .text-neon-grad {
@@ -160,29 +168,35 @@ html.dark .text-neon-grad {
 }
 
 html.dark aside {
-  background: #0C1220 !important;
-  border-color: rgba(148, 163, 184, 0.12) !important;
-  box-shadow: none !important;
+  background: linear-gradient(180deg, #070D1D 0%, #050A16 100%) !important;
+  border-color: rgba(51, 65, 85, 0.55) !important;
+  box-shadow: 4px 0 28px -8px rgba(0, 0, 0, 0.75) !important;
+}
+
+html.dark .intel-topbar {
+  background: rgba(7, 13, 28, 0.92) !important;
+  border-color: rgba(51, 65, 85, 0.55) !important;
 }
 
 html.dark .bi-card {
-  background: #0F1624 !important;
-  border-color: rgba(148, 163, 184, 0.14) !important;
+  background: rgba(11, 18, 34, 0.90) !important;
+  border-color: rgba(51, 65, 85, 0.55) !important;
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.45),
-    0 12px 32px -16px rgba(0, 0, 0, 0.65) !important;
+    0 4px 24px -8px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
 }
 
 html.dark .bi-card:hover {
-  border-color: rgba(148, 163, 184, 0.22) !important;
+  border-color: rgba(56, 189, 248, 0.32) !important;
 }
 
-html.dark .bi-card-neon::before {
-  background: linear-gradient(90deg, rgba(56, 189, 248, 0.65) 0%, rgba(59, 130, 246, 0.45) 45%, transparent 100%);
-  opacity: 0.85;
+html.dark .intel-kpi-card {
+  background: linear-gradient(180deg, rgba(13, 22, 42, 0.95) 0%, rgba(9, 15, 30, 0.95) 100%) !important;
+  border-color: rgba(51, 65, 85, 0.58) !important;
+  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
 }
 
-/* Dark surfaces & translucent utility overrides (prevents ANY light blob leak!) */
+/* Dark surfaces & translucent utility overrides */
 html.dark .bg-white,
 html.dark .bg-white\/95,
 html.dark .bg-white\/90,
@@ -191,13 +205,14 @@ html.dark .bg-white\/80,
 html.dark .bg-white\/75,
 html.dark .bg-white\/70,
 html.dark .bg-white\/60 {
-  background-color: #131C2E !important;
+  background-color: #0D1629 !important;
 }
 
 html.dark .bg-slate-50,
 html.dark .bg-slate-50\/70,
 html.dark .bg-slate-50\/80,
 html.dark .bg-slate-100,
+html.dark .bg-slate-100\/90,
 html.dark .bg-indigo-50,
 html.dark .bg-indigo-50\/60,
 html.dark .bg-indigo-50\/80,
@@ -210,49 +225,49 @@ html.dark .bg-fuchsia-50\/80,
 html.dark .bg-emerald-50,
 html.dark .bg-amber-50,
 html.dark .bg-rose-50 {
-  background-color: #162033 !important;
+  background-color: #111D35 !important;
 }
 
 html.dark thead,
 html.dark thead th,
 html.dark tfoot,
 html.dark tfoot td {
-  background-color: #111827 !important;
+  background-color: #0A1121 !important;
   background-image: none !important;
   color: #94A3B8 !important;
-  border-color: rgba(148, 163, 184, 0.14) !important;
+  border-color: rgba(51, 65, 85, 0.5) !important;
 }
 
 html.dark tbody {
-  background-color: #0E1523 !important;
+  background-color: #09101F !important;
 }
 
 html.dark tbody tr {
-  border-color: rgba(148, 163, 184, 0.09) !important;
+  border-color: rgba(51, 65, 85, 0.35) !important;
 }
 
 html.dark tbody tr:nth-child(even) {
-  background-color: rgba(255, 255, 255, 0.018) !important;
+  background-color: rgba(30, 41, 59, 0.22) !important;
 }
 
 html.dark tbody tr:hover {
-  background-color: rgba(56, 189, 248, 0.075) !important;
+  background-color: rgba(37, 99, 235, 0.14) !important;
   background-image: none !important;
 }
 
 html.dark tbody td.sticky {
-  background-color: #101828 !important;
+  background-color: #0B1325 !important;
 }
 
 html.dark tbody tr:hover td.sticky {
-  background-color: #162238 !important;
+  background-color: #122140 !important;
 }
 
-/* Dark mode gradient containers -> clean elevated obsidian */
-html.dark .bg-gradient-to-r:not(.neon-btn-cyan):not(.neon-btn-violet):not(.neon-btn-emerald):not(.neon-btn-amber):not([class*="from-cyan-400"]):not([class*="from-cyan-500"]):not([class*="from-violet-600"]):not([class*="from-emerald-500"]):not([class*="from-indigo-600"]):not([class*="from-blue-600"]),
+/* Dark gradient container normalization */
+html.dark .bg-gradient-to-r:not(.neon-btn-cyan):not(.neon-btn-violet):not(.neon-btn-emerald):not(.neon-btn-amber):not([class*="from-cyan-400"]):not([class*="from-cyan-500"]):not([class*="from-violet-600"]):not([class*="from-emerald-500"]):not([class*="from-indigo-600"]):not([class*="from-blue-600"]):not([class*="from-amber-400"]),
 html.dark .bg-gradient-to-br:not([class*="from-cyan-400"]):not([class*="from-cyan-500"]):not([class*="from-violet-600"]):not([class*="from-emerald-500"]):not([class*="from-blue-600"]) {
   background-image: none !important;
-  background-color: #121B2C !important;
+  background-color: #0D1629 !important;
 }
 
 /* Dark text contrast */
@@ -260,7 +275,7 @@ html.dark .text-slate-900,
 html.dark .text-indigo-950,
 html.dark .text-indigo-950\/80,
 html.dark .text-violet-950 {
-  color: #F1F5F9 !important;
+  color: #F8FAFC !important;
 }
 
 html.dark .text-slate-800,
@@ -282,7 +297,8 @@ html.dark .text-indigo-700,
 html.dark .text-sky-700,
 html.dark .text-sky-800,
 html.dark .text-cyan-700,
-html.dark .text-cyan-800 {
+html.dark .text-cyan-800,
+html.dark .text-blue-700 {
   color: #38BDF8 !important;
 }
 
@@ -307,9 +323,10 @@ html.dark .text-rose-800 {
   color: #FB7185 !important;
 }
 
-/* Dark hairline borders */
+/* Dark borders */
 html.dark .border-slate-200,
 html.dark .border-slate-200\/80,
+html.dark .border-slate-200\/60,
 html.dark .border-indigo-100,
 html.dark .border-indigo-100\/80,
 html.dark .border-indigo-100\/90,
@@ -327,16 +344,16 @@ html.dark .border-emerald-300,
 html.dark .border-emerald-300\/80,
 html.dark .border-amber-100,
 html.dark .border-fuchsia-100 {
-  border-color: rgba(148, 163, 184, 0.16) !important;
+  border-color: rgba(51, 65, 85, 0.55) !important;
 }
 
 /* Dark form controls */
 html.dark input,
 html.dark select,
 html.dark textarea {
-  background-color: #0B111E !important;
+  background-color: #080F1F !important;
   color: #F1F5F9 !important;
-  border-color: rgba(148, 163, 184, 0.22) !important;
+  border-color: rgba(71, 85, 105, 0.65) !important;
 }
 
 html.dark input:focus,
@@ -350,17 +367,17 @@ html.dark input[type="date"] {
 }
 
 html.dark option {
-  background-color: #0F1624;
+  background-color: #0B1325;
   color: #F1F5F9;
 }
 
 /* Dark highlighted Assortment columns */
 html.dark td.bg-amber-50\/60 {
-  background-color: rgba(245, 158, 11, 0.09) !important;
+  background-color: rgba(245, 158, 11, 0.10) !important;
 }
 html.dark td.bg-fuchsia-50\/60 {
-  background-color: rgba(168, 85, 247, 0.09) !important;
+  background-color: rgba(168, 85, 247, 0.10) !important;
 }
 html.dark td.bg-cyan-50\/60 {
-  background-color: rgba(6, 182, 212, 0.09) !important;
+  background-color: rgba(6, 182, 212, 0.10) !important;
 }
