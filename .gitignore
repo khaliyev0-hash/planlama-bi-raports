@@ -3,17 +3,13 @@ node_modules/
 server/node_modules/
 client/node_modules/
 
-# Environment & Secrets
+# Environment & Secrets (NEVER push SQL passwords to GitHub)
 .env
 server/.env
 client/.env
 
-# Local SQL Caches & Runtime Data
-server/data/*.json
-
-# Build Outputs
-client/dist/
-dist/
+# Huge Local SQL Cache Files (>100MB GitHub limit, auto-regenerated from SQL)
+server/data/*_cache*.json
 
 # Logs & OS
 *.log
