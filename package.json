@@ -1,0 +1,11 @@
+{
+  "name": "planlama-bi-raports",
+  "version": "1.0.0",
+  "description": "Planlama BI Raports — Modern Executive Reporting & Supply Chain Analytics",
+  "scripts": {
+    "server": "node server/index.js",
+    "client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "start": "node server/index.js"
+  }
+}
