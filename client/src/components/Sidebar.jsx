@@ -12,6 +12,7 @@ import {
   Clock
 } from 'lucide-react';
 import { formatNumber } from '../utils/formatters';
+import RoboticBird3D from './RoboticBird3D';
 
 const MODULES = [
   {
@@ -148,147 +149,8 @@ export default function Sidebar({
           })}
         </nav>
 
-        {/* Living Neon BI Radar Core & Equalizer Telemetry Panel */}
-        {!collapsed && (
-          <div className="relative overflow-hidden rounded-2xl border border-cyan-500/25 bg-gradient-to-b from-[#0A142B]/90 via-[#081024]/95 to-[#060C1C]/95 p-3.5 shadow-[0_0_28px_-8px_rgba(6,182,212,0.35)]">
-            {/* Ambient Neon Glow Orb */}
-            <div className="pointer-events-none absolute -top-10 left-1/2 -translate-x-1/2 h-24 w-24 rounded-full bg-cyan-500/20 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-10 -right-6 h-24 w-24 rounded-full bg-fuchsia-500/20 blur-2xl" />
-
-            <div className="relative flex items-center justify-between mb-2">
-              <span className="text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-cyan-300">
-                BI Pulse Core
-              </span>
-              <span className="inline-flex items-center gap-1 text-[9px] font-mono-num font-bold text-emerald-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 neon-dot-live" />
-                LIVE
-              </span>
-            </div>
-
-            {/* Animated Orbital Neon Radar SVG */}
-            <div className="relative flex items-center justify-center my-2">
-              <svg viewBox="0 0 140 140" className="w-[122px] h-[122px] overflow-visible">
-                <defs>
-                  <linearGradient id="radarGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#06B6D4" />
-                    <stop offset="50%" stopColor="#6366F1" />
-                    <stop offset="100%" stopColor="#EC4899" />
-                  </linearGradient>
-                  <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
-                    <stop offset="0%" stopColor="#22D3EE" stopOpacity="0.45" />
-                    <stop offset="100%" stopColor="#06B6D4" stopOpacity="0" />
-                  </radialGradient>
-                </defs>
-
-                {/* Core glow */}
-                <circle cx="70" cy="70" r="36" fill="url(#coreGlow)" />
-
-                {/* Expanding pulse ring */}
-                <circle
-                  cx="70"
-                  cy="70"
-                  r="48"
-                  fill="none"
-                  stroke="#22D3EE"
-                  strokeWidth="1.2"
-                  className="anim-pulse-ring"
-                />
-
-                {/* Outer dashed rotating orbit */}
-                <g className="anim-radar-spin">
-                  <circle
-                    cx="70"
-                    cy="70"
-                    r="58"
-                    fill="none"
-                    stroke="url(#radarGrad)"
-                    strokeWidth="1.6"
-                    strokeDasharray="16 8 4 8"
-                    style={{ filter: 'drop-shadow(0 0 6px rgba(6,182,212,0.75))' }}
-                  />
-                  <circle cx="70" cy="12" r="3" fill="#22D3EE" style={{ filter: 'drop-shadow(0 0 8px #22D3EE)' }} />
-                  <circle cx="128" cy="70" r="2.5" fill="#E879F9" style={{ filter: 'drop-shadow(0 0 8px #E879F9)' }} />
-                </g>
-
-                {/* Inner reverse rotating orbit */}
-                <g className="anim-radar-rev">
-                  <circle
-                    cx="70"
-                    cy="70"
-                    r="40"
-                    fill="none"
-                    stroke="#818CF8"
-                    strokeOpacity="0.65"
-                    strokeWidth="1.2"
-                    strokeDasharray="10 10"
-                  />
-                  <circle cx="70" cy="110" r="2.5" fill="#34D399" style={{ filter: 'drop-shadow(0 0 8px #34D399)' }} />
-                </g>
-
-                {/* Center core */}
-                <circle
-                  cx="70"
-                  cy="70"
-                  r="22"
-                  fill="#081022"
-                  stroke="url(#radarGrad)"
-                  strokeWidth="1.8"
-                  style={{ filter: 'drop-shadow(0 0 10px rgba(99,102,241,0.7))' }}
-                />
-                <text
-                  x="70"
-                  y="68"
-                  textAnchor="middle"
-                  fill="#F8FAFC"
-                  fontSize="11"
-                  fontWeight="800"
-                  fontFamily="JetBrains Mono, monospace"
-                >
-                  {rowCount > 999 ? `${Math.round(rowCount / 1000)}K` : formatNumber(rowCount)}
-                </text>
-                <text
-                  x="70"
-                  y="80"
-                  textAnchor="middle"
-                  fill="#38BDF8"
-                  fontSize="7"
-                  fontWeight="700"
-                  letterSpacing="0.8"
-                >
-                  SQL ROWS
-                </text>
-              </svg>
-            </div>
-
-            {/* Animated Neon Data Equalizer */}
-            <div className="mt-2 pt-2.5 border-t border-slate-700/50 space-y-1.5">
-              <div className="flex items-end justify-between gap-1 h-7 px-0.5">
-                {[
-                  { h: '70%', d: '0s', c: 'from-cyan-400 to-blue-500' },
-                  { h: '95%', d: '0.2s', c: 'from-blue-400 to-indigo-500' },
-                  { h: '55%', d: '0.45s', c: 'from-indigo-400 to-violet-500' },
-                  { h: '100%', d: '0.15s', c: 'from-violet-400 to-fuchsia-500' },
-                  { h: '80%', d: '0.6s', c: 'from-fuchsia-400 to-pink-500' },
-                  { h: '65%', d: '0.35s', c: 'from-cyan-400 to-emerald-400' },
-                  { h: '90%', d: '0.5s', c: 'from-emerald-400 to-cyan-400' },
-                  { h: '60%', d: '0.25s', c: 'from-sky-400 to-blue-500' },
-                  { h: '85%', d: '0.7s', c: 'from-indigo-400 to-fuchsia-500' },
-                  { h: '50%', d: '0.1s', c: 'from-cyan-400 to-indigo-500' }
-                ].map((bar, i) => (
-                  <div
-                    key={i}
-                    className={`flex-1 rounded-t-sm bg-gradient-to-t ${bar.c} anim-eq-bar shadow-[0_0_8px_rgba(56,189,248,0.45)]`}
-                    style={{ height: bar.h, animationDelay: bar.d }}
-                  />
-                ))}
-              </div>
-              <div className="flex items-center justify-between text-[9px] font-mono-num text-slate-400">
-                <span>5G Cache · 12M Sales</span>
-                <span className="text-cyan-300 font-bold">117K SKU</span>
-              </div>
-            </div>
-          </div>
-        )}
+        {/* Interactive 3D Robotic Cyber-Bird (Same Height as Previous Card) */}
+        {!collapsed && <RoboticBird3D />}
       </div>
 
       {/* Bottom Live Telemetry & Clock Footer matching Reference */}
