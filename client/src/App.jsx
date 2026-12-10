@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Radio } from 'lucide-react';
+import { Radio, Sun, Moon } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import OpenOrdersPage from './pages/OpenOrdersPage';
 import StoreSalesPage from './pages/StoreSalesPage';
@@ -34,10 +34,25 @@ export default function App() {
   const [activeModule, setActiveModule] = useState('open-orders');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [syncStatus, setSyncStatus] = useState(null);
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('planlama_bi_theme');
+      return saved ? saved === 'dark' : true;
+    } catch {
+      return true;
+    }
+  });
 
   useEffect(() => {
-    document.documentElement.classList.add('dark');
-  }, []);
+    const root = document.documentElement;
+    if (darkMode) {
+      root.classList.add('dark');
+      localStorage.setItem('planlama_bi_theme', 'dark');
+    } else {
+      root.classList.remove('dark');
+      localStorage.setItem('planlama_bi_theme', 'light');
+    }
+  }, [darkMode]);
 
   const meta = MODULE_META[activeModule] || MODULE_META['open-orders'];
   const isSyncing = syncStatus?.status === 'syncing';
@@ -115,6 +130,15 @@ export default function App() {
               <Radio className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : 'animate-pulse'}`} />
               {isSyncing ? 'Sinxronlaşır' : 'Canlı Ekran'}
             </span>
+
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              title={darkMode ? 'Gündüz rejiminə keç' : 'Gecə rejiminə keç'}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-amber-400 hover:border-sky-400 transition-colors cursor-pointer"
+            >
+              {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-indigo-600" />}
+            </button>
           </div>
         </header>
 
