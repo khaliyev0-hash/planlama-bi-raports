@@ -12,7 +12,7 @@ import {
   Clock
 } from 'lucide-react';
 import { formatNumber } from '../utils/formatters';
-import RoboticBird3D from './RoboticBird3D';
+import RoboticCat3D from './RoboticCat3D';
 
 const MODULES = [
   {
@@ -149,8 +149,8 @@ export default function Sidebar({
           })}
         </nav>
 
-        {/* Interactive 3D Robotic Cyber-Bird (Same Height as Previous Card) */}
-        {!collapsed && <RoboticBird3D />}
+        {/* Frameless Interactive 3D Robotic Cat */}
+        {!collapsed && <RoboticCat3D />}
       </div>
 
       {/* Bottom Live Telemetry & Clock Footer matching Reference */}
