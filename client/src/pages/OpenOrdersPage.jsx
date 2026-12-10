@@ -50,8 +50,7 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
   const [docNoInput, setDocNoInput] = useState('');
   const [draftDateFrom, setDraftDateFrom] = useState('');
   const [draftDateTo, setDraftDateTo] = useState('');
-  const [columnFilterInputs, setColumnFilterInputs] = useState({});
-  const [appliedColumnFilters, setAppliedColumnFilters] = useState({});
+  const [columnFilters, setColumnFilters] = useState({});
   const [rangeError, setRangeError] = useState(null);
   const [filterOptions, setFilterOptions] = useState({
     stores: [],
@@ -86,14 +85,6 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
     return () => clearTimeout(t);
   }, [searchInput, docNoInput]);
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setAppliedColumnFilters(columnFilterInputs);
-      setPage(1);
-    }, 250);
-    return () => clearTimeout(t);
-  }, [columnFilterInputs]);
-
   const filterPayload = useMemo(() => {
     const payload = {};
     if (filters.dateFrom || filters.dateTo) {
@@ -111,12 +102,25 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
     if (filters.search.trim()) payload.search = filters.search.trim();
     if (filters.itemCodes.length > 0) payload.itemCodes = filters.itemCodes;
     const cleanCols = {};
-    for (const [k, v] of Object.entries(appliedColumnFilters)) {
-      if (String(v || '').trim() !== '') cleanCols[k] = String(v).trim();
+    for (const [k, v] of Object.entries(columnFilters)) {
+      if (Array.isArray(v) && v.length > 0) cleanCols[k] = v;
     }
     if (Object.keys(cleanCols).length > 0) payload.columnFilters = cleanCols;
     return payload;
-  }, [filters, appliedColumnFilters]);
+  }, [filters, columnFilters]);
+
+  const fetchColumnValues = useCallback(
+    async (column) => {
+      const res = await fetch('/api/open-orders/column-values', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...filterPayload, column })
+      });
+      const data = await res.json();
+      return data.values || [];
+    },
+    [filterPayload]
+  );
 
   const fetchDashboardData = useCallback(async () => {
     try {
@@ -293,7 +297,7 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
     filters.orderType !== 'ALL' ||
     filters.search.trim() !== '' ||
     filters.itemCodes.length > 0 ||
-    Object.values(columnFilterInputs).some((v) => String(v || '').trim() !== '');
+    Object.values(columnFilters).some((v) => Array.isArray(v) && v.length > 0);
 
   const resetFilters = () => {
     setFilters(DEFAULT_FILTERS);
@@ -301,8 +305,7 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
     setDocNoInput('');
     setDraftDateFrom('');
     setDraftDateTo('');
-    setColumnFilterInputs({});
-    setAppliedColumnFilters({});
+    setColumnFilters({});
     setRangeError(null);
     setBulkText('');
     setBulkToast(null);
@@ -329,13 +332,18 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
     setPage(1);
   };
 
-  const handleColumnFilterChange = (colKey, value) => {
-    setColumnFilterInputs((prev) => ({ ...prev, [colKey]: value }));
+  const handleColumnFilterChange = (colKey, values) => {
+    setColumnFilters((prev) => {
+      const next = { ...prev };
+      if (!values || values.length === 0) delete next[colKey];
+      else next[colKey] = values;
+      return next;
+    });
+    setPage(1);
   };
 
   const handleClearColumnFilters = () => {
-    setColumnFilterInputs({});
-    setAppliedColumnFilters({});
+    setColumnFilters({});
     setPage(1);
   };
 
@@ -775,9 +783,10 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
           setPageSize(ps);
           setPage(1);
         }}
-        columnFilters={columnFilterInputs}
+        columnFilters={columnFilters}
         onColumnFilterChange={handleColumnFilterChange}
         onClearColumnFilters={handleClearColumnFilters}
+        fetchColumnValues={fetchColumnValues}
         loading={loading}
       />
     </div>

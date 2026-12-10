@@ -627,7 +627,15 @@ class OpenOrdersService {
 
     const activeColFilters =
       columnFilters && typeof columnFilters === 'object'
-        ? Object.entries(columnFilters).filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+        ? Object.entries(columnFilters)
+            .map(([k, v]) => {
+              if (Array.isArray(v)) {
+                return v.length > 0 ? { key: k, set: new Set(v.map((x) => String(x))) } : null;
+              }
+              const s = v !== null && v !== undefined ? String(v).trim() : '';
+              return s ? { key: k, str: s } : null;
+            })
+            .filter(Boolean)
         : [];
 
     const baseRows = sourceRows || this.allRows;
@@ -664,14 +672,44 @@ class OpenOrdersService {
         if (!match) return false;
       }
       if (activeColFilters.length > 0) {
-        for (const [colKey, colVal] of activeColFilters) {
-          if (!this._matchesColumnFilter(r[colKey], colVal, numericColSet.has(colKey))) {
+        for (const cf of activeColFilters) {
+          if (cf.set) {
+            const rawVal = r[cf.key] === null || r[cf.key] === undefined ? '' : String(r[cf.key]);
+            if (!cf.set.has(rawVal)) return false;
+          } else if (!this._matchesColumnFilter(r[cf.key], cf.str, numericColSet.has(cf.key))) {
             return false;
           }
         }
       }
       return true;
     });
+  }
+
+  async getColumnValues(column, filters = {}) {
+    if (!column) return [];
+    const { rows: sourceRows } = await this._getSourceRows(filters);
+    // Exclude this column's own filter so user can toggle other checkboxes in the same column
+    const otherColFilters = { ...(filters.columnFilters || {}) };
+    delete otherColFilters[column];
+    const filtered = this._applyFilters({ ...filters, columnFilters: otherColFilters }, sourceRows);
+
+    const counts = new Map();
+    for (const r of filtered) {
+      const val = r[column] === null || r[column] === undefined ? '' : String(r[column]);
+      counts.set(val, (counts.get(val) || 0) + 1);
+    }
+
+    const list = [];
+    for (const [value, count] of counts.entries()) {
+      let label = value === '' ? '(Boş)' : value;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        label = `${value.slice(8, 10)}.${value.slice(5, 7)}.${value.slice(0, 4)}`;
+      }
+      list.push({ value, label, count });
+    }
+
+    list.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    return list.slice(0, 300);
   }
 
   getFilterOptions() {

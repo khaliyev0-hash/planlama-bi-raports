@@ -60,6 +60,17 @@ app.get('/api/open-orders/filters', (req, res) => {
   res.json(openOrdersService.getFilterOptions());
 });
 
+// Distinct values for Excel-style column filter dropdown
+app.post('/api/open-orders/column-values', async (req, res) => {
+  try {
+    const { column, ...filters } = req.body || {};
+    const values = await openOrdersService.getColumnValues(column, filters);
+    res.json({ values });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 // Summary (supports both GET & POST for large bulk itemCodes lists)
 app.get('/api/open-orders/summary', (req, res) => {
   res.json(openOrdersService.getSummary(req.query));
@@ -168,6 +179,16 @@ app.post('/api/assortment/rows', async (req, res) => {
     res.json(result);
   } catch (err) {
     console.error('Assortment rows error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/assortment/column-values', async (req, res) => {
+  try {
+    const { column, ...params } = req.body || {};
+    const values = await assortmentService.getColumnValues(column, params);
+    res.json({ values });
+  } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });

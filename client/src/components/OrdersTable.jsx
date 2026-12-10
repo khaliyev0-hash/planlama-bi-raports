@@ -8,6 +8,7 @@ import {
   X
 } from 'lucide-react';
 import { formatCurrency, formatDateAZ, formatNumber } from '../utils/formatters';
+import ExcelColumnFilter from './ExcelColumnFilter';
 
 function StatusBadge({ status }) {
   const isOpen = String(status || '').toLowerCase() === 'aciq';
@@ -77,10 +78,13 @@ export default function OrdersTable({
   columnFilters = {},
   onColumnFilterChange,
   onClearColumnFilters,
+  fetchColumnValues,
   loading
 }) {
   const [selectedRow, setSelectedRow] = useState(null);
-  const activeColFilterCount = Object.values(columnFilters).filter((v) => String(v || '').trim() !== '').length;
+  const activeColFilterCount = Object.values(columnFilters).filter(
+    (v) => Array.isArray(v) && v.length > 0
+  ).length;
 
   useEffect(() => {
     if (!selectedRow) return;
@@ -142,8 +146,7 @@ export default function OrdersTable({
                 {DB_COLUMNS.map((col) => (
                   <th
                     key={col.key}
-                    onClick={() => onSort(col.key)}
-                    className={`px-3.5 py-3 cursor-pointer select-none hover:text-cyan-700 transition-colors whitespace-nowrap ${
+                    className={`px-3 py-3 select-none whitespace-nowrap ${
                       col.align === 'right'
                         ? 'text-right'
                         : col.align === 'center'
@@ -151,53 +154,39 @@ export default function OrdersTable({
                         : 'text-left'
                     }`}
                   >
-                    <span className="inline-flex items-center gap-1">
-                      {col.label}
-                      <ArrowUpDown
-                        className={`h-3 w-3 ${
-                          sortBy === col.key ? 'text-fuchsia-600' : 'text-indigo-300'
-                        }`}
-                      />
-                    </span>
+                    <div
+                      className={`inline-flex items-center gap-1.5 ${
+                        col.align === 'right'
+                          ? 'justify-end'
+                          : col.align === 'center'
+                          ? 'justify-center'
+                          : 'justify-start'
+                      }`}
+                    >
+                      <span
+                        onClick={() => onSort(col.key)}
+                        className="inline-flex items-center gap-1 cursor-pointer hover:text-cyan-700 transition-colors"
+                      >
+                        {col.label}
+                        <ArrowUpDown
+                          className={`h-3 w-3 ${
+                            sortBy === col.key ? 'text-fuchsia-600' : 'text-indigo-300'
+                          }`}
+                        />
+                      </span>
+                      {onColumnFilterChange && fetchColumnValues && (
+                        <ExcelColumnFilter
+                          label={col.label}
+                          selectedValues={columnFilters[col.key] || []}
+                          onApply={(vals) => onColumnFilterChange(col.key, vals)}
+                          fetchOptions={() => fetchColumnValues(col.key)}
+                        />
+                      )}
+                    </div>
                   </th>
                 ))}
                 <th className="px-3 py-3 text-center w-9" />
               </tr>
-              {/* Excel-Style Per-Column Filter Row */}
-              {onColumnFilterChange && (
-                <tr className="bg-white/80 border-t border-indigo-200/70">
-                  {DB_COLUMNS.map((col) => {
-                    const val = columnFilters[col.key] || '';
-                    const isNum = col.align === 'right';
-                    return (
-                      <th key={`flt-${col.key}`} className="px-2 py-1.5 font-normal">
-                        <input
-                          type="text"
-                          value={val}
-                          onChange={(e) => onColumnFilterChange(col.key, e.target.value)}
-                          placeholder={isNum ? '>0 / =5...' : 'Filtr...'}
-                          className={`w-full min-w-[72px] h-7 rounded-lg border px-2 text-[11px] font-medium focus:outline-none transition-colors ${
-                            val.trim()
-                              ? 'border-fuchsia-400 bg-fuchsia-50/70 text-indigo-950 font-bold'
-                              : 'border-indigo-200/80 bg-white/90 text-slate-800 placeholder:text-slate-400 focus:border-cyan-500'
-                          }`}
-                        />
-                      </th>
-                    );
-                  })}
-                  <th className="px-2 py-1.5 text-center">
-                    {activeColFilterCount > 0 && (
-                      <button
-                        onClick={onClearColumnFilters}
-                        title="Bütün sütun filtrlərini təmizlə"
-                        className="rounded-md p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </th>
-                </tr>
-              )}
             </thead>
             <tbody className="divide-y divide-indigo-50 text-[12px] bg-white/90">
               {loading && items.length === 0 ? (

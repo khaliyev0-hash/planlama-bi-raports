@@ -15,6 +15,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { formatNumber } from '../utils/formatters';
+import ExcelColumnFilter from '../components/ExcelColumnFilter';
 
 function parseBulkCodes(text) {
   if (!text) return [];
@@ -86,8 +87,7 @@ export default function AssortmentPage() {
   const [onlyWithSales, setOnlyWithSales] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
-  const [colFilterInputs, setColFilterInputs] = useState({});
-  const [appliedColFilters, setAppliedColFilters] = useState({});
+  const [columnFilters, setColumnFilters] = useState({});
 
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState('');
@@ -112,13 +112,28 @@ export default function AssortmentPage() {
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setAppliedColFilters(colFilterInputs);
-      setPage(1);
-    }, 250);
-    return () => clearTimeout(t);
-  }, [colFilterInputs]);
+  const fetchColumnValues = useCallback(
+    async (column) => {
+      const res = await fetch('/api/assortment/column-values', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          column,
+          itemCodes: activeItemCodes,
+          storeCode,
+          supplyType,
+          orderOpen,
+          onlyWithStock,
+          onlyWithSales,
+          columnFilters,
+          search: appliedSearch
+        })
+      });
+      const data = await res.json();
+      return data.values || [];
+    },
+    [activeItemCodes, storeCode, supplyType, orderOpen, onlyWithStock, onlyWithSales, columnFilters, appliedSearch]
+  );
 
   const fetchRows = useCallback(
     async ({
@@ -128,7 +143,7 @@ export default function AssortmentPage() {
       ord = orderOpen,
       ows = onlyWithStock,
       owsales = onlyWithSales,
-      cf = appliedColFilters,
+      cf = columnFilters,
       q = appliedSearch,
       p = page,
       ps = pageSize,
@@ -173,7 +188,7 @@ export default function AssortmentPage() {
         setLoading(false);
       }
     },
-    [activeItemCodes, storeCode, supplyType, orderOpen, onlyWithStock, onlyWithSales, appliedColFilters, appliedSearch, page, pageSize, sortBy, sortDir]
+    [activeItemCodes, storeCode, supplyType, orderOpen, onlyWithStock, onlyWithSales, columnFilters, appliedSearch, page, pageSize, sortBy, sortDir]
   );
 
   useEffect(() => {
@@ -209,8 +224,7 @@ export default function AssortmentPage() {
     setOrderOpen('ALL');
     setOnlyWithStock(false);
     setOnlyWithSales(false);
-    setColFilterInputs({});
-    setAppliedColFilters({});
+    setColumnFilters({});
     setSearchInput('');
     setAppliedSearch('');
     setBulkText('');
@@ -232,7 +246,7 @@ export default function AssortmentPage() {
           orderOpen,
           onlyWithStock,
           onlyWithSales,
-          columnFilters: appliedColFilters,
+          columnFilters,
           search: appliedSearch,
           sortBy,
           sortDir
@@ -267,7 +281,7 @@ export default function AssortmentPage() {
   const items = rowsData?.items || [];
   const total = rowsData?.total || 0;
   const totalPages = rowsData?.totalPages || 1;
-  const activeColCount = Object.values(colFilterInputs).filter((v) => String(v || '').trim() !== '').length;
+  const activeColCount = Object.values(columnFilters).filter((v) => Array.isArray(v) && v.length > 0).length;
   const hasActiveFilters =
     activeItemCodes.length > 0 ||
     storeCode !== 'ALL' ||
@@ -599,8 +613,7 @@ export default function AssortmentPage() {
                 {ASSORTMENT_COLUMNS.map((col) => (
                   <th
                     key={col.key}
-                    onClick={() => handleSort(col.key)}
-                    className={`px-3.5 py-3 cursor-pointer select-none hover:text-emerald-700 transition-colors whitespace-nowrap ${
+                    className={`px-3 py-3 select-none whitespace-nowrap ${
                       col.align === 'right'
                         ? 'text-right'
                         : col.align === 'center'
@@ -608,36 +621,41 @@ export default function AssortmentPage() {
                         : 'text-left'
                     }`}
                   >
-                    <span className="inline-flex items-center gap-1">
-                      {col.label}
-                      <ArrowUpDown
-                        className={`h-3 w-3 ${sortBy === col.key ? 'text-emerald-600' : 'text-indigo-300'}`}
+                    <div
+                      className={`inline-flex items-center gap-1.5 ${
+                        col.align === 'right'
+                          ? 'justify-end'
+                          : col.align === 'center'
+                          ? 'justify-center'
+                          : 'justify-start'
+                      }`}
+                    >
+                      <span
+                        onClick={() => handleSort(col.key)}
+                        className="inline-flex items-center gap-1 cursor-pointer hover:text-emerald-700 transition-colors"
+                      >
+                        {col.label}
+                        <ArrowUpDown
+                          className={`h-3 w-3 ${sortBy === col.key ? 'text-emerald-600' : 'text-indigo-300'}`}
+                        />
+                      </span>
+                      <ExcelColumnFilter
+                        label={col.label}
+                        selectedValues={columnFilters[col.key] || []}
+                        onApply={(vals) => {
+                          setColumnFilters((prev) => {
+                            const next = { ...prev };
+                            if (!vals || vals.length === 0) delete next[col.key];
+                            else next[col.key] = vals;
+                            return next;
+                          });
+                          setPage(1);
+                        }}
+                        fetchOptions={() => fetchColumnValues(col.key)}
                       />
-                    </span>
+                    </div>
                   </th>
                 ))}
-              </tr>
-              {/* Excel-Style Per-Column Filter Row */}
-              <tr className="bg-white/85 border-t border-indigo-200/70">
-                {ASSORTMENT_COLUMNS.map((col) => {
-                  const val = colFilterInputs[col.key] || '';
-                  const isNum = col.align === 'right';
-                  return (
-                    <th key={`flt-${col.key}`} className="px-2 py-1.5 font-normal">
-                      <input
-                        type="text"
-                        value={val}
-                        onChange={(e) => setColFilterInputs((prev) => ({ ...prev, [col.key]: e.target.value }))}
-                        placeholder={isNum ? '>0 / =5...' : 'Filtr...'}
-                        className={`w-full min-w-[70px] h-7 rounded-lg border px-2 text-[11px] font-medium focus:outline-none ${
-                          val.trim()
-                            ? 'border-fuchsia-400 bg-fuchsia-50/70 text-indigo-950 font-bold'
-                            : 'border-indigo-200/80 bg-white/90 text-slate-800 placeholder:text-slate-400 focus:border-cyan-500'
-                        }`}
-                      />
-                    </th>
-                  );
-                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-indigo-50 text-[12px] bg-white/90">

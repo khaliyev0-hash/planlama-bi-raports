@@ -15,6 +15,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { formatNumber, formatCurrency, formatTimeAgo } from '../utils/formatters';
+import ExcelColumnFilter from '../components/ExcelColumnFilter';
 
 function parseBulkCodes(text) {
   if (!text) return [];
@@ -242,33 +243,55 @@ export default function StoreSalesPage() {
 
   const months = matrix?.months || syncStatus?.months || [];
   const rawAllRows = matrix?.rows || [];
+  const getCellRaw = useCallback((r, k) => {
+    if (k === 'storeCode' || k === 'storeName' || k === 'itemCode' || k === 'itemName') {
+      return r[k] === null || r[k] === undefined ? '' : String(r[k]);
+    }
+    if (k === 'total') return String(r.total ?? 0);
+    return String(r.months?.[k] ?? 0);
+  }, []);
+
   const allRows = useMemo(() => {
-    const activeCols = Object.entries(colFilters).filter(([, v]) => String(v || '').trim() !== '');
+    const activeCols = Object.entries(colFilters).filter(([, v]) => Array.isArray(v) && v.length > 0);
     if (activeCols.length === 0) return rawAllRows;
-    const textKeys = new Set(['storeCode', 'storeName', 'itemCode', 'itemName']);
-    return rawAllRows.filter((r) => {
-      for (const [k, raw] of activeCols) {
-        const fv = String(raw).trim();
-        const cellVal = textKeys.has(k) ? r[k] : k === 'total' ? r.total : (r.months?.[k] ?? 0);
-        if (!textKeys.has(k)) {
-          const m = fv.match(/^(>=|<=|!=|>|<|=)\s*(-?\d+(?:[.,]\d+)?)$/);
-          if (m) {
-            const num = Number(cellVal);
-            const target = Number(m[2].replace(',', '.'));
-            if (m[1] === '>' && !(num > target)) return false;
-            if (m[1] === '>=' && !(num >= target)) return false;
-            if (m[1] === '<' && !(num < target)) return false;
-            if (m[1] === '<=' && !(num <= target)) return false;
-            if (m[1] === '=' && !(num === target)) return false;
-            if (m[1] === '!=' && !(num !== target)) return false;
-            continue;
-          }
-        }
-        if (!String(cellVal ?? '').toLowerCase().includes(fv.toLowerCase())) return false;
+    const sets = activeCols.map(([k, arr]) => [k, new Set(arr.map(String))]);
+    return rawAllRows.filter((r) => sets.every(([k, set]) => set.has(getCellRaw(r, k))));
+  }, [rawAllRows, colFilters, getCellRaw]);
+
+  const getStoreSalesColOptions = useCallback(
+    (colKey) => {
+      const otherSets = Object.entries(colFilters)
+        .filter(([k, v]) => k !== colKey && Array.isArray(v) && v.length > 0)
+        .map(([k, arr]) => [k, new Set(arr.map(String))]);
+      const base = otherSets.length === 0
+        ? rawAllRows
+        : rawAllRows.filter((r) => otherSets.every(([k, set]) => set.has(getCellRaw(r, k))));
+      const counts = new Map();
+      for (const r of base) {
+        const val = getCellRaw(r, colKey);
+        counts.set(val, (counts.get(val) || 0) + 1);
       }
-      return true;
+      const list = Array.from(counts.entries()).map(([value, count]) => ({
+        value,
+        label: value === '' ? '(Boş)' : value,
+        count
+      }));
+      list.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+      return list;
+    },
+    [rawAllRows, colFilters, getCellRaw]
+  );
+
+  const applyColFilter = (colKey, vals) => {
+    setColFilters((prev) => {
+      const next = { ...prev };
+      if (!vals || vals.length === 0) delete next[colKey];
+      else next[colKey] = vals;
+      return next;
     });
-  }, [rawAllRows, colFilters]);
+    setPage(1);
+  };
+
   const totalPages = Math.max(1, Math.ceil(allRows.length / pageSize));
   const pageStart = (page - 1) * pageSize;
   const visibleRows = allRows.slice(pageStart, pageStart + pageSize);
@@ -283,7 +306,7 @@ export default function StoreSalesPage() {
     itemSearch !== '' ||
     onlyPositive ||
     activeItemCodes.length > 0 ||
-    Object.values(colFilters).some((v) => String(v || '').trim() !== '');
+    Object.values(colFilters).some((v) => Array.isArray(v) && v.length > 0);
 
   return (
     <div className="space-y-4 pb-6">
@@ -607,137 +630,89 @@ export default function StoreSalesPage() {
           <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 z-10 bg-gradient-to-r from-sky-50 via-indigo-50/95 to-fuchsia-50/80 shadow-[0_1px_0_0_#C7D2FE]">
               <tr className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-950/80">
-                <th
-                  onClick={() => handleSort('storeCode')}
-                  className="sticky left-0 z-20 bg-sky-50 px-3 py-3 cursor-pointer hover:text-cyan-700 whitespace-nowrap border-r border-indigo-200/70"
-                >
-                  <span className="inline-flex items-center gap-1">
-                    Mağaza <ArrowUpDown className="h-3 w-3 text-indigo-400" />
-                  </span>
-                </th>
-                <th
-                  onClick={() => handleSort('storeName')}
-                  className="px-3 py-3 cursor-pointer hover:text-cyan-700 whitespace-nowrap min-w-[170px] border-r border-indigo-200/70"
-                >
-                  <span className="inline-flex items-center gap-1">
-                    Mağaza Adı <ArrowUpDown className="h-3 w-3 text-indigo-400" />
-                  </span>
-                </th>
-                <th
-                  onClick={() => handleSort('itemCode')}
-                  className="px-3 py-3 cursor-pointer hover:text-fuchsia-700 whitespace-nowrap border-r border-indigo-200/70"
-                >
-                  <span className="inline-flex items-center gap-1">
-                    Məhsul Kodu <ArrowUpDown className="h-3 w-3 text-indigo-400" />
-                  </span>
-                </th>
-                <th
-                  onClick={() => handleSort('itemName')}
-                  className="px-3 py-3 cursor-pointer hover:text-fuchsia-700 whitespace-nowrap min-w-[210px] border-r border-indigo-200/70"
-                >
-                  <span className="inline-flex items-center gap-1">
-                    Məhsul Adı <ArrowUpDown className="h-3 w-3 text-indigo-400" />
-                  </span>
-                </th>
-
-                {months.map((m) => (
-                  <th
-                    key={m.key}
-                    onClick={() => handleSort(m.key)}
-                    className="px-3 py-3 text-right cursor-pointer hover:text-fuchsia-700 whitespace-nowrap"
-                  >
-                    <span className="inline-flex items-center gap-1 justify-end">
-                      {m.label}
-                      <ArrowUpDown className={`h-3 w-3 ${sortBy === m.key ? 'text-fuchsia-600' : 'text-indigo-300'}`} />
+                <th className="sticky left-0 z-20 bg-sky-50 px-3 py-3 whitespace-nowrap border-r border-indigo-200/70">
+                  <div className="inline-flex items-center gap-1.5">
+                    <span onClick={() => handleSort('storeCode')} className="inline-flex items-center gap-1 cursor-pointer hover:text-cyan-700">
+                      Mağaza <ArrowUpDown className="h-3 w-3 text-indigo-400" />
                     </span>
+                    <ExcelColumnFilter
+                      label="Mağaza"
+                      selectedValues={colFilters.storeCode || []}
+                      onApply={(v) => applyColFilter('storeCode', v)}
+                      fetchOptions={async () => getStoreSalesColOptions('storeCode')}
+                    />
+                  </div>
+                </th>
+                <th className="px-3 py-3 whitespace-nowrap min-w-[170px] border-r border-indigo-200/70">
+                  <div className="inline-flex items-center gap-1.5">
+                    <span onClick={() => handleSort('storeName')} className="inline-flex items-center gap-1 cursor-pointer hover:text-cyan-700">
+                      Mağaza Adı <ArrowUpDown className="h-3 w-3 text-indigo-400" />
+                    </span>
+                    <ExcelColumnFilter
+                      label="Mağaza Adı"
+                      selectedValues={colFilters.storeName || []}
+                      onApply={(v) => applyColFilter('storeName', v)}
+                      fetchOptions={async () => getStoreSalesColOptions('storeName')}
+                    />
+                  </div>
+                </th>
+                <th className="px-3 py-3 whitespace-nowrap border-r border-indigo-200/70">
+                  <div className="inline-flex items-center gap-1.5">
+                    <span onClick={() => handleSort('itemCode')} className="inline-flex items-center gap-1 cursor-pointer hover:text-fuchsia-700">
+                      Məhsul Kodu <ArrowUpDown className="h-3 w-3 text-indigo-400" />
+                    </span>
+                    <ExcelColumnFilter
+                      label="Məhsul Kodu"
+                      selectedValues={colFilters.itemCode || []}
+                      onApply={(v) => applyColFilter('itemCode', v)}
+                      fetchOptions={async () => getStoreSalesColOptions('itemCode')}
+                    />
+                  </div>
+                </th>
+                <th className="px-3 py-3 whitespace-nowrap min-w-[210px] border-r border-indigo-200/70">
+                  <div className="inline-flex items-center gap-1.5">
+                    <span onClick={() => handleSort('itemName')} className="inline-flex items-center gap-1 cursor-pointer hover:text-fuchsia-700">
+                      Məhsul Adı <ArrowUpDown className="h-3 w-3 text-indigo-400" />
+                    </span>
+                    <ExcelColumnFilter
+                      label="Məhsul Adı"
+                      selectedValues={colFilters.itemName || []}
+                      onApply={(v) => applyColFilter('itemName', v)}
+                      fetchOptions={async () => getStoreSalesColOptions('itemName')}
+                    />
+                  </div>
+                </th>
+
+                {months.map((m) => (
+                  <th key={m.key} className="px-3 py-3 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1 justify-end">
+                      <span onClick={() => handleSort(m.key)} className="inline-flex items-center gap-1 cursor-pointer hover:text-fuchsia-700">
+                        {m.label}
+                        <ArrowUpDown className={`h-3 w-3 ${sortBy === m.key ? 'text-fuchsia-600' : 'text-indigo-300'}`} />
+                      </span>
+                      <ExcelColumnFilter
+                        label={m.label}
+                        selectedValues={colFilters[m.key] || []}
+                        onApply={(v) => applyColFilter(m.key, v)}
+                        fetchOptions={async () => getStoreSalesColOptions(m.key)}
+                      />
+                    </div>
                   </th>
                 ))}
 
-                <th
-                  onClick={() => handleSort('total')}
-                  className="sticky right-0 z-20 bg-gradient-to-r from-indigo-100 to-fuchsia-100 px-4 py-3 text-right cursor-pointer text-indigo-900 whitespace-nowrap border-l border-indigo-200"
-                >
-                  <span className="inline-flex items-center gap-1 justify-end">
-                    🔥 Cəmi (12 Ay)
-                    <ArrowUpDown className={`h-3 w-3 ${sortBy === 'total' ? 'text-fuchsia-600' : 'text-indigo-400'}`} />
-                  </span>
-                </th>
-              </tr>
-              {/* Excel-Style Per-Column Filter Row */}
-              <tr className="bg-white/85 border-t border-indigo-200/70">
-                <th className="sticky left-0 z-20 bg-white px-2 py-1.5 border-r border-indigo-200/70 font-normal">
-                  <input
-                    type="text"
-                    value={colFilters.storeCode || ''}
-                    onChange={(e) => {
-                      setColFilters((prev) => ({ ...prev, storeCode: e.target.value }));
-                      setPage(1);
-                    }}
-                    placeholder="Kod..."
-                    className="w-full min-w-[60px] h-7 rounded-lg border border-indigo-200/80 bg-white px-2 text-[11px] font-medium focus:border-cyan-500 focus:outline-none"
-                  />
-                </th>
-                <th className="px-2 py-1.5 border-r border-indigo-200/70 font-normal">
-                  <input
-                    type="text"
-                    value={colFilters.storeName || ''}
-                    onChange={(e) => {
-                      setColFilters((prev) => ({ ...prev, storeName: e.target.value }));
-                      setPage(1);
-                    }}
-                    placeholder="Mağaza adı..."
-                    className="w-full min-w-[110px] h-7 rounded-lg border border-indigo-200/80 bg-white px-2 text-[11px] font-medium focus:border-cyan-500 focus:outline-none"
-                  />
-                </th>
-                <th className="px-2 py-1.5 border-r border-indigo-200/70 font-normal">
-                  <input
-                    type="text"
-                    value={colFilters.itemCode || ''}
-                    onChange={(e) => {
-                      setColFilters((prev) => ({ ...prev, itemCode: e.target.value }));
-                      setPage(1);
-                    }}
-                    placeholder="SKU..."
-                    className="w-full min-w-[75px] h-7 rounded-lg border border-indigo-200/80 bg-white px-2 text-[11px] font-medium focus:border-fuchsia-500 focus:outline-none"
-                  />
-                </th>
-                <th className="px-2 py-1.5 border-r border-indigo-200/70 font-normal">
-                  <input
-                    type="text"
-                    value={colFilters.itemName || ''}
-                    onChange={(e) => {
-                      setColFilters((prev) => ({ ...prev, itemName: e.target.value }));
-                      setPage(1);
-                    }}
-                    placeholder="Məhsul adı..."
-                    className="w-full min-w-[120px] h-7 rounded-lg border border-indigo-200/80 bg-white px-2 text-[11px] font-medium focus:border-fuchsia-500 focus:outline-none"
-                  />
-                </th>
-                {months.map((m) => (
-                  <th key={`sflt-${m.key}`} className="px-1.5 py-1.5 font-normal">
-                    <input
-                      type="text"
-                      value={colFilters[m.key] || ''}
-                      onChange={(e) => {
-                        setColFilters((prev) => ({ ...prev, [m.key]: e.target.value }));
-                        setPage(1);
-                      }}
-                      placeholder=">0"
-                      className="w-full min-w-[54px] h-7 rounded-lg border border-indigo-200/80 bg-white px-1.5 text-[11px] font-medium text-right focus:border-fuchsia-500 focus:outline-none"
+                <th className="sticky right-0 z-20 bg-gradient-to-r from-indigo-100 to-fuchsia-100 px-4 py-3 text-right text-indigo-900 whitespace-nowrap border-l border-indigo-200">
+                  <div className="inline-flex items-center gap-1.5 justify-end">
+                    <span onClick={() => handleSort('total')} className="inline-flex items-center gap-1 cursor-pointer">
+                      🔥 Cəmi (12 Ay)
+                      <ArrowUpDown className={`h-3 w-3 ${sortBy === 'total' ? 'text-fuchsia-600' : 'text-indigo-400'}`} />
+                    </span>
+                    <ExcelColumnFilter
+                      label="Cəmi (12 Ay)"
+                      selectedValues={colFilters.total || []}
+                      onApply={(v) => applyColFilter('total', v)}
+                      fetchOptions={async () => getStoreSalesColOptions('total')}
                     />
-                  </th>
-                ))}
-                <th className="sticky right-0 z-20 bg-indigo-50 px-2 py-1.5 border-l border-indigo-200 font-normal">
-                  <input
-                    type="text"
-                    value={colFilters.total || ''}
-                    onChange={(e) => {
-                      setColFilters((prev) => ({ ...prev, total: e.target.value }));
-                      setPage(1);
-                    }}
-                    placeholder=">100"
-                    className="w-full min-w-[70px] h-7 rounded-lg border border-indigo-300 bg-white px-2 text-[11px] font-bold text-right focus:border-fuchsia-500 focus:outline-none"
-                  />
+                  </div>
                 </th>
               </tr>
             </thead>

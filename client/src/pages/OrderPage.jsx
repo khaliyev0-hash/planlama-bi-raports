@@ -13,6 +13,7 @@ import {
   Search
 } from 'lucide-react';
 import { formatNumber, formatCurrency } from '../utils/formatters';
+import ExcelColumnFilter from '../components/ExcelColumnFilter';
 
 function parseBulkCodes(text) {
   if (!text) return [];
@@ -143,10 +144,16 @@ export default function OrderPage() {
     return Array.from(set).sort((a, b) => (Number(a) || 0) - (Number(b) || 0));
   }, [items]);
 
+  const getOrderCellRaw = (r, k) => {
+    const v = k === 'boxSize' ? (r.boxSize || r.boxQty || 1) : r[k];
+    return v === null || v === undefined ? '' : String(v);
+  };
+
   const filteredItems = useMemo(() => {
     const q = resultSearch.trim().toLowerCase();
-    const activeCols = Object.entries(colFilters).filter(([, v]) => String(v || '').trim() !== '');
-    const numericCols = new Set(['boxSize', 'stockQty', 'openOrder5dQty', 'sales1yQty', 'dailySales', 'stockDays', 'purchasePrice', 'orderBoxes', 'orderQty', 'orderAmount']);
+    const activeSets = Object.entries(colFilters)
+      .filter(([, v]) => Array.isArray(v) && v.length > 0)
+      .map(([k, arr]) => [k, new Set(arr.map(String))]);
     return items.filter((r) => {
       if (resultStoreFilter !== 'ALL' && String(r.storeCode) !== resultStoreFilter) return false;
       if (q) {
@@ -157,28 +164,49 @@ export default function OrderPage() {
           String(r.storeCode || '').toLowerCase().includes(q);
         if (!match) return false;
       }
-      for (const [k, raw] of activeCols) {
-        const fv = String(raw).trim();
-        const cellVal = k === 'boxSize' ? (r.boxSize || r.boxQty || 1) : r[k];
-        if (numericCols.has(k)) {
-          const m = fv.match(/^(>=|<=|!=|>|<|=)\s*(-?\d+(?:[.,]\d+)?)$/);
-          if (m) {
-            const num = Number(cellVal);
-            const target = Number(m[2].replace(',', '.'));
-            if (m[1] === '>' && !(num > target)) return false;
-            if (m[1] === '>=' && !(num >= target)) return false;
-            if (m[1] === '<' && !(num < target)) return false;
-            if (m[1] === '<=' && !(num <= target)) return false;
-            if (m[1] === '=' && !(num === target)) return false;
-            if (m[1] === '!=' && !(num !== target)) return false;
-            continue;
-          }
-        }
-        if (!String(cellVal ?? '').toLowerCase().includes(fv.toLowerCase())) return false;
+      for (const [k, set] of activeSets) {
+        if (!set.has(getOrderCellRaw(r, k))) return false;
       }
       return true;
     });
   }, [items, resultSearch, resultStoreFilter, colFilters]);
+
+  const getOrderColOptions = (colKey) => {
+    const q = resultSearch.trim().toLowerCase();
+    const otherSets = Object.entries(colFilters)
+      .filter(([k, v]) => k !== colKey && Array.isArray(v) && v.length > 0)
+      .map(([k, arr]) => [k, new Set(arr.map(String))]);
+    const base = items.filter((r) => {
+      if (resultStoreFilter !== 'ALL' && String(r.storeCode) !== resultStoreFilter) return false;
+      if (q) {
+        const match =
+          String(r.itemCode || '').toLowerCase().includes(q) ||
+          String(r.itemName || '').toLowerCase().includes(q) ||
+          String(r.supplierName || '').toLowerCase().includes(q) ||
+          String(r.storeCode || '').toLowerCase().includes(q);
+        if (!match) return false;
+      }
+      return otherSets.every(([k, set]) => set.has(getOrderCellRaw(r, k)));
+    });
+    const counts = new Map();
+    for (const r of base) {
+      const val = getOrderCellRaw(r, colKey);
+      counts.set(val, (counts.get(val) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([value, count]) => ({ value, label: value === '' ? '(Boş)' : value, count }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  };
+
+  const applyOrderColFilter = (colKey, vals) => {
+    setColFilters((prev) => {
+      const next = { ...prev };
+      if (!vals || vals.length === 0) delete next[colKey];
+      else next[colKey] = vals;
+      return next;
+    });
+    setPage(1);
+  };
 
   // Live recalculated summary (reflects any manual box edits!)
   const liveSummary = useMemo(() => {
@@ -635,59 +663,34 @@ export default function OrderPage() {
           <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 z-10 bg-gradient-to-r from-amber-50 via-orange-50/80 to-rose-50/70 shadow-[0_1px_0_0_#FDE68A]">
               <tr className="text-[11px] font-extrabold tracking-wide text-slate-800 whitespace-nowrap">
-                <th className="px-3 py-3 text-center">IS YERI NO</th>
-                <th className="px-3 py-3">URUN KODU</th>
-                <th className="px-3 py-3">URUN AD</th>
-                <th className="px-3 py-3">SATICI ADI</th>
-                <th className="px-3 py-3 text-right">QUTU ICI</th>
-                <th className="px-3 py-3 text-right">Stok</th>
-                <th className="px-3 py-3 text-right">5 Gün Açıq</th>
-                <th className="px-3 py-3 text-right">1 İllik Satış</th>
-                <th className="px-3 py-3 text-right">Günlük Satış</th>
-                <th className="px-3 py-3 text-right">Stok Günü</th>
-                <th className="px-3 py-3 text-right">ALIS QIYMETI</th>
-                <th className="px-3 py-3 text-center bg-violet-100/70 text-violet-900">📦 Sifariş (Qutu)</th>
-                <th className="px-3 py-3 text-right bg-cyan-100/70 text-cyan-900">🔢 Miqdar</th>
-                <th className="px-3 py-3 text-right bg-emerald-100/70 text-emerald-900">💰 Məbləğ (₼)</th>
-              </tr>
-              {/* Excel-Style Per-Column Filter Row */}
-              <tr className="bg-white/85 border-t border-amber-200/70">
                 {[
-                  { key: 'storeCode', num: false },
-                  { key: 'itemCode', num: false },
-                  { key: 'itemName', num: false },
-                  { key: 'supplierName', num: false },
-                  { key: 'boxSize', num: true },
-                  { key: 'stockQty', num: true },
-                  { key: 'openOrder5dQty', num: true },
-                  { key: 'sales1yQty', num: true },
-                  { key: 'dailySales', num: true },
-                  { key: 'stockDays', num: true },
-                  { key: 'purchasePrice', num: true },
-                  { key: 'orderBoxes', num: true },
-                  { key: 'orderQty', num: true },
-                  { key: 'orderAmount', num: true }
-                ].map((col) => {
-                  const val = colFilters[col.key] || '';
-                  return (
-                    <th key={`oflt-${col.key}`} className="px-1.5 py-1.5 font-normal">
-                      <input
-                        type="text"
-                        value={val}
-                        onChange={(e) => {
-                          setColFilters((prev) => ({ ...prev, [col.key]: e.target.value }));
-                          setPage(1);
-                        }}
-                        placeholder={col.num ? '>0' : 'Filtr...'}
-                        className={`w-full min-w-[60px] h-7 rounded-lg border px-1.5 text-[11px] font-medium focus:outline-none ${
-                          val.trim()
-                            ? 'border-fuchsia-400 bg-fuchsia-50/70 text-indigo-950 font-bold'
-                            : 'border-indigo-200/80 bg-white/90 text-slate-800 placeholder:text-slate-400 focus:border-amber-500'
-                        }`}
+                  { key: 'storeCode', label: 'IS YERI NO', cls: 'text-center' },
+                  { key: 'itemCode', label: 'URUN KODU', cls: '' },
+                  { key: 'itemName', label: 'URUN AD', cls: '' },
+                  { key: 'supplierName', label: 'SATICI ADI', cls: '' },
+                  { key: 'boxSize', label: 'QUTU ICI', cls: 'text-right' },
+                  { key: 'stockQty', label: 'Stok', cls: 'text-right' },
+                  { key: 'openOrder5dQty', label: '5 Gün Açıq', cls: 'text-right' },
+                  { key: 'sales1yQty', label: '1 İllik Satış', cls: 'text-right' },
+                  { key: 'dailySales', label: 'Günlük Satış', cls: 'text-right' },
+                  { key: 'stockDays', label: 'Stok Günü', cls: 'text-right' },
+                  { key: 'purchasePrice', label: 'ALIS QIYMETI', cls: 'text-right' },
+                  { key: 'orderBoxes', label: '📦 Sifariş (Qutu)', cls: 'text-center bg-violet-100/70 text-violet-900' },
+                  { key: 'orderQty', label: '🔢 Miqdar', cls: 'text-right bg-cyan-100/70 text-cyan-900' },
+                  { key: 'orderAmount', label: '💰 Məbləğ (₼)', cls: 'text-right bg-emerald-100/70 text-emerald-900' }
+                ].map((col) => (
+                  <th key={col.key} className={`px-3 py-3 ${col.cls}`}>
+                    <div className={`inline-flex items-center gap-1 ${col.cls.includes('text-right') ? 'justify-end' : col.cls.includes('text-center') ? 'justify-center' : ''}`}>
+                      <span>{col.label}</span>
+                      <ExcelColumnFilter
+                        label={col.label}
+                        selectedValues={colFilters[col.key] || []}
+                        onApply={(v) => applyOrderColFilter(col.key, v)}
+                        fetchOptions={async () => getOrderColOptions(col.key)}
                       />
-                    </th>
-                  );
-                })}
+                    </div>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-indigo-50 text-[12px] bg-white/90">

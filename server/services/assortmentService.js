@@ -488,7 +488,15 @@ class AssortmentService {
 
     const activeCols =
       columnFilters && typeof columnFilters === 'object'
-        ? Object.entries(columnFilters).filter(([, v]) => String(v || '').trim() !== '')
+        ? Object.entries(columnFilters)
+            .map(([k, v]) => {
+              if (Array.isArray(v)) {
+                return v.length > 0 ? { key: k, set: new Set(v.map((x) => String(x))) } : null;
+              }
+              const s = v !== null && v !== undefined ? String(v).trim() : '';
+              return s ? { key: k, str: s } : null;
+            })
+            .filter(Boolean)
         : [];
 
     let sorted = [...entry.rows];
@@ -500,7 +508,13 @@ class AssortmentService {
     }
     if (activeCols.length > 0) {
       sorted = sorted.filter((r) =>
-        activeCols.every(([k, v]) => this._matchesColFilter(r[k], v, numericFields.has(k)))
+        activeCols.every((cf) => {
+          if (cf.set) {
+            const rawVal = r[cf.key] === null || r[cf.key] === undefined ? '' : String(r[cf.key]);
+            return cf.set.has(rawVal);
+          }
+          return this._matchesColFilter(r[cf.key], cf.str, numericFields.has(cf.key));
+        })
       );
     }
     const dir = sortDir === 'asc' ? 1 : -1;
@@ -530,6 +544,69 @@ class AssortmentService {
       fetchedAt: entry.fetchedAt,
       items
     };
+  }
+
+  async getColumnValues(
+    column,
+    {
+      itemCodes,
+      storeCode = 'ALL',
+      search = '',
+      supplyType = 'ALL',
+      orderOpen = 'ALL',
+      onlyWithStock = false,
+      onlyWithSales = false,
+      columnFilters = {}
+    } = {}
+  ) {
+    if (!column) return [];
+    const entry = await this._fetchRowsFromSql({
+      itemCodes,
+      storeCode,
+      search,
+      supplyType,
+      orderOpen
+    });
+
+    const otherColFilters = { ...(columnFilters || {}) };
+    delete otherColFilters[column];
+    const activeCols = Object.entries(otherColFilters)
+      .map(([k, v]) => {
+        if (Array.isArray(v)) {
+          return v.length > 0 ? { key: k, set: new Set(v.map((x) => String(x))) } : null;
+        }
+        const s = v !== null && v !== undefined ? String(v).trim() : '';
+        return s ? { key: k, str: s } : null;
+      })
+      .filter(Boolean);
+
+    let rows = entry.rows;
+    if (onlyWithStock) rows = rows.filter((r) => (Number(r.stockQty) || 0) > 0);
+    if (onlyWithSales) rows = rows.filter((r) => (Number(r.sales1yQty) || 0) > 0);
+    if (activeCols.length > 0) {
+      rows = rows.filter((r) =>
+        activeCols.every((cf) => {
+          if (cf.set) {
+            const rawVal = r[cf.key] === null || r[cf.key] === undefined ? '' : String(r[cf.key]);
+            return cf.set.has(rawVal);
+          }
+          return this._matchesColFilter(r[cf.key], cf.str, false);
+        })
+      );
+    }
+
+    const counts = new Map();
+    for (const r of rows) {
+      const val = r[column] === null || r[column] === undefined ? '' : String(r[column]);
+      counts.set(val, (counts.get(val) || 0) + 1);
+    }
+
+    const list = [];
+    for (const [value, count] of counts.entries()) {
+      list.push({ value, label: value === '' ? '(Boş)' : value, count });
+    }
+    list.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    return list.slice(0, 300);
   }
 
   async exportExcel({
@@ -565,7 +642,15 @@ class AssortmentService {
     ]);
     const activeCols =
       columnFilters && typeof columnFilters === 'object'
-        ? Object.entries(columnFilters).filter(([, v]) => String(v || '').trim() !== '')
+        ? Object.entries(columnFilters)
+            .map(([k, v]) => {
+              if (Array.isArray(v)) {
+                return v.length > 0 ? { key: k, set: new Set(v.map((x) => String(x))) } : null;
+              }
+              const s = v !== null && v !== undefined ? String(v).trim() : '';
+              return s ? { key: k, str: s } : null;
+            })
+            .filter(Boolean)
         : [];
 
     let sorted = [...entry.rows];
@@ -577,7 +662,13 @@ class AssortmentService {
     }
     if (activeCols.length > 0) {
       sorted = sorted.filter((r) =>
-        activeCols.every(([k, v]) => this._matchesColFilter(r[k], v, numericFields.has(k)))
+        activeCols.every((cf) => {
+          if (cf.set) {
+            const rawVal = r[cf.key] === null || r[cf.key] === undefined ? '' : String(r[cf.key]);
+            return cf.set.has(rawVal);
+          }
+          return this._matchesColFilter(r[cf.key], cf.str, numericFields.has(cf.key));
+        })
       );
     }
     const dir = sortDir === 'asc' ? 1 : -1;
