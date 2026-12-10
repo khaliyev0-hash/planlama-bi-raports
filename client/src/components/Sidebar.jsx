@@ -12,7 +12,6 @@ import {
   Clock
 } from 'lucide-react';
 import { formatNumber } from '../utils/formatters';
-import SidebarAnalyticsWidget from './SidebarAnalyticsWidget';
 
 const MODULES = [
   {
@@ -148,9 +147,6 @@ export default function Sidebar({
             );
           })}
         </nav>
-
-        {/* Live Analytical Sidebar Telemetry Widget */}
-        {!collapsed && <SidebarAnalyticsWidget syncStatus={syncStatus} />}
       </div>
 
       {/* Bottom Live Telemetry & Clock Footer matching Reference */}
