@@ -169,12 +169,12 @@ export default function ExcelColumnFilter({
         type="button"
         onClick={openPopup}
         title={`${label} — Filtr seç`}
-        className={`inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 transition-all cursor-pointer shrink-0 ${
+        className={`inline-flex items-center gap-0.5 rounded px-1 py-0.5 transition-all cursor-pointer shrink-0 ${
           isActive
-            ? 'bg-fuchsia-600 text-white shadow-[0_0_10px_rgba(217,70,239,0.5)]'
+            ? 'bg-blue-600 text-white shadow-xs'
             : open
-            ? 'bg-cyan-500 text-white'
-            : 'text-indigo-400 hover:bg-indigo-100 hover:text-cyan-700'
+            ? 'bg-sky-500 text-white'
+            : 'text-slate-400 hover:bg-slate-200/70 hover:text-blue-600'
         }`}
       >
         <Filter className="h-3 w-3" />
@@ -194,9 +194,10 @@ export default function ExcelColumnFilter({
             className="fixed z-[9999] rounded-2xl border border-indigo-200 bg-white shadow-2xl overflow-hidden text-left"
           >
             {/* Popup Header */}
-            <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-indigo-100 bg-gradient-to-r from-sky-50 via-indigo-50 to-fuchsia-50">
-              <span className="text-[11px] font-extrabold text-indigo-950 truncate" title={label}>
-                🔽 {label}
+            <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-200 bg-slate-50">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-800 truncate" title={label}>
+                <Filter className="h-3 w-3 text-blue-600 shrink-0" />
+                {label}
               </span>
               <button
                 type="button"

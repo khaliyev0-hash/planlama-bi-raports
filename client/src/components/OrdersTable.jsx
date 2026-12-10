@@ -1,11 +1,13 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import {
   ArrowUpDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   Eye,
-  X
+  X,
+  Table2,
+  AlignJustify
 } from 'lucide-react';
 import { formatCurrency, formatDateAZ, formatNumber } from '../utils/formatters';
 import ExcelColumnFilter from './ExcelColumnFilter';
@@ -82,9 +84,11 @@ export default function OrdersTable({
   loading
 }) {
   const [selectedRow, setSelectedRow] = useState(null);
+  const [compact, setCompact] = useState(true);
   const activeColFilterCount = Object.values(columnFilters).filter(
     (v) => Array.isArray(v) && v.length > 0
   ).length;
+  const cellPad = compact ? 'px-3 py-1.5' : 'px-3.5 py-2.5';
 
   useEffect(() => {
     if (!selectedRow) return;
@@ -103,50 +107,64 @@ export default function OrdersTable({
 
   return (
     <>
-      <div className="bi-card bi-card-neon rounded-2xl overflow-hidden">
+      <div className="bi-card bi-card-neon rounded-xl overflow-hidden">
         {/* Table Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-indigo-100/80 bg-gradient-to-r from-white via-sky-50/40 to-indigo-50/40">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 border-b border-slate-200 bg-slate-50">
           <div className="flex items-center gap-2.5">
-            <div className="inline-flex items-center gap-2 text-sm font-extrabold text-slate-900">
-              📋 Bütün Sifariş Məlumatları
-              <span className="font-mono-num rounded-full bg-gradient-to-r from-cyan-500 to-indigo-600 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-[0_2px_10px_rgba(6,182,212,0.35)]">
+            <div className="inline-flex items-center gap-2 text-[13px] font-bold text-slate-900">
+              <Table2 className="h-4 w-4 text-blue-600" />
+              Bütün Sifariş Məlumatları
+              <span className="font-mono-num rounded-md bg-blue-600/10 border border-blue-500/20 px-2 py-0.5 text-[11px] font-bold text-blue-700 dark:text-sky-400">
                 {formatNumber(total)} sətir
               </span>
               {activeColFilterCount > 0 && (
                 <button
                   onClick={onClearColumnFilters}
-                  className="inline-flex items-center gap-1 rounded-full bg-fuchsia-50 border border-fuchsia-300 px-2.5 py-0.5 text-[11px] font-bold text-fuchsia-700 hover:bg-fuchsia-100 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-blue-700 cursor-pointer"
                 >
-                  🔍 {activeColFilterCount} sütun filtri <X className="h-3 w-3" />
+                  {activeColFilterCount} sütun filtri <X className="h-3 w-3" />
                 </button>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-600 font-semibold">
-            <span>Səhifədə:</span>
-            <select
-              value={pageSize}
-              onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-bold text-indigo-700 focus:border-cyan-500 focus:outline-none"
+          <div className="flex items-center gap-2.5 text-xs text-slate-600 font-medium">
+            <button
+              type="button"
+              onClick={() => setCompact((c) => !c)}
+              title="Cədvəl sıxlığı"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
             >
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-              <option value={250}>250</option>
-            </select>
+              <AlignJustify className="h-3 w-3" />
+              {compact ? 'Kompakt' : 'Rahat'}
+            </button>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] text-slate-500">Səhifədə:</span>
+              <select
+                value={pageSize}
+                onChange={(e) => onPageSizeChange(Number(e.target.value))}
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:outline-none"
+              >
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value={250}>250</option>
+              </select>
+            </div>
           </div>
         </div>
 
         {/* Full Data Table in Exact DB Column Order */}
-        <div className="overflow-x-auto max-h-[calc(100vh-250px)] overflow-y-auto">
+        <div className="overflow-x-auto max-h-[calc(100vh-260px)] overflow-y-auto">
           <table className="w-full text-left border-collapse">
-            <thead className="sticky top-0 z-10 bg-gradient-to-r from-sky-50 via-indigo-50/90 to-fuchsia-50/70 backdrop-blur-md shadow-[0_1px_0_0_#C7D2FE]">
-              <tr className="text-[11px] font-extrabold tracking-wide text-indigo-950/80">
-                {DB_COLUMNS.map((col) => (
+            <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200">
+              <tr className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                {DB_COLUMNS.map((col, colIdx) => (
                   <th
                     key={col.key}
-                    className={`px-3 py-3 select-none whitespace-nowrap ${
+                    className={`px-3 py-2.5 select-none whitespace-nowrap border-r border-slate-200/60 last:border-r-0 ${
+                      colIdx === 0 ? 'sticky left-0 z-20 bg-slate-50' : ''
+                    } ${
                       col.align === 'right'
                         ? 'text-right'
                         : col.align === 'center'
@@ -165,12 +183,12 @@ export default function OrdersTable({
                     >
                       <span
                         onClick={() => onSort(col.key)}
-                        className="inline-flex items-center gap-1 cursor-pointer hover:text-cyan-700 transition-colors"
+                        className="inline-flex items-center gap-1 cursor-pointer hover:text-blue-600 transition-colors"
                       >
                         {col.label}
                         <ArrowUpDown
                           className={`h-3 w-3 ${
-                            sortBy === col.key ? 'text-fuchsia-600' : 'text-indigo-300'
+                            sortBy === col.key ? 'text-blue-600' : 'text-slate-400/70'
                           }`}
                         />
                       </span>
@@ -185,10 +203,10 @@ export default function OrdersTable({
                     </div>
                   </th>
                 ))}
-                <th className="px-3 py-3 text-center w-9" />
+                <th className="px-2.5 py-2.5 text-center w-8" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-indigo-50 text-[12px] bg-white/90">
+            <tbody className="divide-y divide-slate-100 text-[12px] bg-white">
               {loading && items.length === 0 ? (
                 Array.from({ length: 10 }).map((_, idx) => (
                   <tr key={idx}>
@@ -210,66 +228,66 @@ export default function OrdersTable({
                     <tr
                       key={`${r.orderNo}-${r.itemCode}-${idx}`}
                       onClick={() => setSelectedRow(r)}
-                      className="group hover:bg-gradient-to-r hover:from-cyan-50/70 hover:via-indigo-50/50 hover:to-fuchsia-50/40 transition-colors cursor-pointer"
+                      className="group hover:bg-blue-50/60 transition-colors cursor-pointer"
                     >
-                      <td className="px-3.5 py-2.5 whitespace-nowrap font-mono-num font-bold text-indigo-900">
+                      <td className={`sticky left-0 z-[1] bg-white ${cellPad} whitespace-nowrap font-mono-num font-bold text-slate-900 border-r border-slate-200/60`}>
                         {r.itemCode}
                       </td>
-                      <td className="px-3.5 py-2.5 max-w-[240px]">
-                        <div className="font-semibold text-slate-900 truncate" title={r.itemName}>
+                      <td className={`${cellPad} max-w-[240px]`}>
+                        <div className="font-medium text-slate-900 truncate" title={r.itemName}>
                           {r.itemName}
                         </div>
                       </td>
-                      <td className="px-3.5 py-2.5 max-w-[180px] truncate text-slate-500" title={r.overStockNote}>
+                      <td className={`${cellPad} max-w-[180px] truncate text-slate-500`} title={r.overStockNote}>
                         {r.overStockNote || '—'}
                       </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap font-mono-num font-bold text-cyan-700">
+                      <td className={`${cellPad} whitespace-nowrap font-mono-num font-bold text-cyan-700`}>
                         {r.orderNo}
                       </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap font-mono-num text-slate-600">
+                      <td className={`${cellPad} whitespace-nowrap font-mono-num text-slate-600`}>
                         {r.docNo || '—'}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap">
+                      <td className={`${cellPad} text-center whitespace-nowrap`}>
                         <span className="font-mono-num font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100">
                           {r.storeCode}
                         </span>
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap font-mono-num text-slate-700 font-medium">
+                      <td className={`${cellPad} text-center whitespace-nowrap font-mono-num text-slate-700 font-medium`}>
                         {formatDateAZ(r.fisDate)}
                       </td>
-                      <td className="px-3.5 py-2.5 text-right whitespace-nowrap font-mono-num text-slate-700">
+                      <td className={`${cellPad} text-right whitespace-nowrap font-mono-num text-slate-700`}>
                         {formatNumber(r.orderQty, 2)}
                       </td>
-                      <td className="px-3.5 py-2.5 text-right whitespace-nowrap font-mono-num font-semibold text-emerald-700">
+                      <td className={`${cellPad} text-right whitespace-nowrap font-mono-num font-semibold text-emerald-700`}>
                         {formatNumber(r.fulfilledQty, 2)}
                       </td>
-                      <td className="px-3.5 py-2.5 text-right whitespace-nowrap font-mono-num font-extrabold text-slate-900">
+                      <td className={`${cellPad} text-right whitespace-nowrap font-mono-num font-extrabold text-slate-900`}>
                         {formatNumber(r.remainingQty, 2)}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap text-slate-600">
+                      <td className={`${cellPad} text-center whitespace-nowrap text-slate-600`}>
                         {r.approvalStatus}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap text-slate-500">
+                      <td className={`${cellPad} text-center whitespace-nowrap text-slate-500`}>
                         {r.unit || '—'}
                       </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap font-mono-num text-slate-600">
+                      <td className={`${cellPad} whitespace-nowrap font-mono-num text-slate-600`}>
                         {r.supplierCode || '—'}
                       </td>
-                      <td className="px-3.5 py-2.5 max-w-[210px]">
+                      <td className={`${cellPad} max-w-[210px]`}>
                         <div className="text-slate-700 truncate font-medium" title={r.supplierName}>
                           {r.supplierName}
                         </div>
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap font-mono-num text-slate-500">
+                      <td className={`${cellPad} text-center whitespace-nowrap font-mono-num text-slate-500`}>
                         {r.senderStoreCode || '—'}
                       </td>
-                      <td className="px-3.5 py-2.5 text-right whitespace-nowrap font-mono-num font-semibold text-indigo-700">
+                      <td className={`${cellPad} text-right whitespace-nowrap font-mono-num font-semibold text-indigo-700`}>
                         {formatNumber(r.orderAmount, 2)}
                       </td>
-                      <td className="px-3.5 py-2.5 text-right whitespace-nowrap font-mono-num font-semibold text-emerald-700">
+                      <td className={`${cellPad} text-right whitespace-nowrap font-mono-num font-semibold text-emerald-700`}>
                         {formatNumber(r.fulfilledAmount, 2)}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap">
+                      <td className={`${cellPad} text-center whitespace-nowrap`}>
                         {r.deliveryDate ? (
                           <span
                             className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-mono-num ${
@@ -285,19 +303,19 @@ export default function OrdersTable({
                           <span className="text-slate-400">—</span>
                         )}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap font-mono-num text-slate-600">
+                      <td className={`${cellPad} text-center whitespace-nowrap font-mono-num text-slate-600`}>
                         {formatDateAZ(r.entryDate)}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap font-mono-num text-slate-600">
+                      <td className={`${cellPad} text-center whitespace-nowrap font-mono-num text-slate-600`}>
                         {formatDateAZ(r.depotExitDate)}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap">
+                      <td className={`${cellPad} text-center whitespace-nowrap`}>
                         <StatusBadge status={r.orderStatus} />
                       </td>
-                      <td className="px-3.5 py-2.5 text-right whitespace-nowrap font-mono-num text-slate-600">
+                      <td className={`${cellPad} text-right whitespace-nowrap font-mono-num text-slate-600`}>
                         {r.dayDiff}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap">
+                      <td className={`${cellPad} text-center whitespace-nowrap`}>
                         {r.promotion ? (
                           <span className="rounded-full bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-300 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">
                             🏷️ {r.promotion}
@@ -306,36 +324,36 @@ export default function OrdersTable({
                           <span className="text-slate-400">—</span>
                         )}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap font-mono-num text-slate-600">
+                      <td className={`${cellPad} text-center whitespace-nowrap font-mono-num text-slate-600`}>
                         {r.supplyTypeCode ?? '—'}
                       </td>
-                      <td className="px-3.5 py-2.5 text-right whitespace-nowrap font-mono-num text-slate-600">
+                      <td className={`${cellPad} text-right whitespace-nowrap font-mono-num text-slate-600`}>
                         {formatNumber(r.diffQty, 2)}
                       </td>
-                      <td className="px-3.5 py-2.5 max-w-[210px] whitespace-nowrap">
+                      <td className={`${cellPad} max-w-[210px] whitespace-nowrap`}>
                         <div className="text-slate-700 truncate" title={r.storeName}>
                           {r.storeName || '—'}
                         </div>
                       </td>
-                      <td className="px-3.5 py-2.5 text-right whitespace-nowrap font-mono-num text-slate-600">
+                      <td className={`${cellPad} text-right whitespace-nowrap font-mono-num text-slate-600`}>
                         {formatNumber(r.inTransitStock, 2)}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap font-mono-num text-slate-500">
+                      <td className={`${cellPad} text-center whitespace-nowrap font-mono-num text-slate-500`}>
                         {r.orderTime || '—'}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap text-slate-500">
+                      <td className={`${cellPad} text-center whitespace-nowrap text-slate-500`}>
                         {r.mailStatus || '—'}
                       </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap text-slate-500">
+                      <td className={`${cellPad} whitespace-nowrap text-slate-500`}>
                         {r.createdBy || '—'}
                       </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap text-indigo-700 font-semibold">
+                      <td className={`${cellPad} whitespace-nowrap text-indigo-700 font-semibold`}>
                         {r.orderType || '—'}
                       </td>
-                      <td className="px-3.5 py-2.5 whitespace-nowrap text-slate-500">
+                      <td className={`${cellPad} whitespace-nowrap text-slate-500`}>
                         {r.materialType || '—'}
                       </td>
-                      <td className="px-3.5 py-2.5 max-w-[180px] truncate text-slate-500" title={r.fisDetail}>
+                      <td className={`${cellPad} max-w-[180px] truncate text-slate-500`} title={r.fisDetail}>
                         {r.fisDetail || '—'}
                       </td>
 

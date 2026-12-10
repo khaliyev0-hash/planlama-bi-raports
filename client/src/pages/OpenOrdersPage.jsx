@@ -5,12 +5,14 @@ import {
   Search,
   RotateCcw,
   AlertCircle,
-  Sparkles,
   CheckCircle2,
   ListFilter,
   Zap,
   X,
-  Database
+  Database,
+  Calendar,
+  Clock,
+  FileText
 } from 'lucide-react';
 import OrdersTable from '../components/OrdersTable';
 import { formatDateAZ, formatShortDate, formatTimeAgo, formatNumber } from '../utils/formatters';
@@ -357,87 +359,95 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
 
   return (
     <div className="space-y-4 pb-6">
-      {/* Neon Executive Header */}
+      {/* Executive Analytical Header */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
-              <span>📦</span>
-              <span className="text-neon-grad">Açıq Sifarişlər</span>
+            <h2 className="text-xl font-bold tracking-tight text-slate-900">
+              Açıq Sifarişlər
             </h2>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-cyan-50 via-sky-50 to-indigo-50 border border-cyan-300/80 px-3.5 py-1 text-xs font-bold text-sky-800 shadow-[0_0_16px_rgba(6,182,212,0.18)]">
-              📅{' '}
-              {startWindow && endWindow
-                ? `${formatDateAZ(startWindow)} — ${formatDateAZ(endWindow)} (Son 5 gün)`
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 font-mono-num">
+              <Calendar className="h-3 w-3 text-blue-600" />
+              {filters.dateFrom || filters.dateTo
+                ? `${formatDateAZ(filters.dateFrom || filters.dateTo)} — ${formatDateAZ(filters.dateTo || filters.dateFrom)}`
+                : startWindow && endWindow
+                ? `${formatDateAZ(startWindow)} — ${formatDateAZ(endWindow)} (5 gün)`
                 : 'Son 5 gün · Fiş Tarixi'}
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-1 font-medium">
-            🗄️ <span className="font-mono-num font-semibold text-indigo-700">vw_TS_ORFLINE_FOR_PLANNING</span> ·
-            🟢 <span className="text-emerald-700 font-bold">Açıq</span> & ⚪{' '}
-            <span className="text-slate-700 font-bold">Kapalı</span> ·
-            ⏱️ Son yenilənmə: <span className="text-slate-700 font-semibold">{formatTimeAgo(syncStatus?.lastSyncedAt)}</span>
-            {syncStatus?.lastDurationMs ? (
-              <span className="text-cyan-600 font-semibold"> ({(syncStatus.lastDurationMs / 1000).toFixed(1)} san)</span>
-            ) : null}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-slate-500 mt-1 font-medium">
+            <span className="inline-flex items-center gap-1 font-mono-num text-slate-600">
+              <Database className="h-3 w-3 text-slate-400" />
+              vw_TS_ORFLINE_FOR_PLANNING
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Açıq &amp; Kapalı
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Clock className="h-3 w-3 text-slate-400" />
+              Son yenilənmə: <span className="text-slate-700 font-semibold">{formatTimeAgo(syncStatus?.lastSyncedAt)}</span>
+              {syncStatus?.lastDurationMs ? (
+                <span className="font-mono-num text-slate-500">({(syncStatus.lastDurationMs / 1000).toFixed(1)}s)</span>
+              ) : null}
+            </span>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={handleFastSync}
             disabled={isSyncing || syncTriggering}
-            title="Yalnız bugünkü sifarişləri SQL-dən sürətlə (~7 san) yeniləyir"
-            className="neon-btn-amber inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white disabled:opacity-60 transition-all cursor-pointer"
+            title="Yalnız bugünkü sifarişləri SQL-dən sürətlə yeniləyir"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-55 transition-colors cursor-pointer"
           >
-            <Zap className={`h-3.5 w-3.5 ${isSyncing && syncStatus?.mode === 'fast' ? 'animate-pulse' : ''}`} />
-            {isSyncing && syncStatus?.mode === 'fast' ? '⚡ Yenilənir...' : '⚡ Sürətli Yenilə'}
+            <Zap className={`h-3.5 w-3.5 text-amber-500 ${isSyncing && syncStatus?.mode === 'fast' ? 'animate-pulse' : ''}`} />
+            {isSyncing && syncStatus?.mode === 'fast' ? 'Yenilənir...' : 'Sürətli Yenilə'}
           </button>
 
           <button
             onClick={handleFullSync}
             disabled={isSyncing || syncTriggering}
             title="Son 5 günün hamısını SQL-dən yenidən çəkir"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white/90 px-3.5 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50 hover:border-indigo-300 disabled:opacity-60 transition-all cursor-pointer shadow-xs"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-55 transition-colors cursor-pointer"
           >
-            <RefreshCw className={`h-3.5 w-3.5 text-indigo-600 ${isSyncing && syncStatus?.mode === 'full' ? 'animate-spin' : ''}`} />
-            {isSyncing ? `🔄 Tam Sync (${completedCount}/${totalDays})` : '🔄 Tam 5 Gün'}
+            <RefreshCw className={`h-3.5 w-3.5 text-blue-600 ${isSyncing && syncStatus?.mode === 'full' ? 'animate-spin' : ''}`} />
+            {isSyncing ? `Sync (${completedCount}/${totalDays})` : 'Tam 5 Gün'}
           </button>
 
           <button
             onClick={handleExportExcel}
             disabled={exporting}
-            className="neon-btn-emerald inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white disabled:opacity-60 transition-all cursor-pointer"
+            className="neon-btn-emerald inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-55 transition-all cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
-            {exporting ? '⏳ Hazırlanır...' : '📊 Excel (.xlsx)'}
+            {exporting ? 'Hazırlanır...' : 'Excel (.xlsx)'}
           </button>
         </div>
       </div>
 
-      {/* Live Neon Sync Progress Banner */}
+      {/* Subtle Analytical Sync Banner */}
       {isSyncing && (
-        <div className="rounded-2xl border border-cyan-300/80 bg-gradient-to-r from-cyan-50/90 via-indigo-50/80 to-fuchsia-50/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_6px_24px_-8px_rgba(6,182,212,0.3)]">
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500 to-indigo-600 text-white shadow-md">
-              <Sparkles className="h-4 w-4 animate-pulse" />
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600/10 text-blue-600">
+              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
             </div>
             <div>
-              <div className="text-xs font-extrabold text-indigo-950">
-                ⚡{' '}
+              <div className="text-xs font-semibold text-slate-900">
                 {syncStatus?.mode === 'fast'
-                  ? 'Bugünkü sifarişlər SQL Server-dən sürətlə yenilənir...'
-                  : `Son 5 günün bütün sifarişləri SQL Server-dən sinxronlaşdırılır (${completedCount}/${totalDays} gün hazırdır)`}
+                  ? 'Bugünkü sifarişlər SQL Server-dən sinxronlaşdırılır...'
+                  : `Son 5 günün məlumatları sinxronlaşdırılır (${completedCount}/${totalDays})`}
               </div>
-              <div className="text-[11px] text-slate-600 font-medium">
-                Mövcud keş məlumatları ilə paralel işləyə bilərsiniz — yenilənmə bitdikcə cədvəl avtomatik yenilənir.
+              <div className="text-[11px] text-slate-500">
+                Mövcud keş məlumatları ilə paralel işləyə bilərsiniz.
               </div>
             </div>
           </div>
-          <div className="w-full sm:w-48">
-            <div className="h-2.5 w-full rounded-full bg-white/90 border border-indigo-200 overflow-hidden">
+          <div className="w-full sm:w-44">
+            <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-indigo-500 to-fuchsia-500 transition-all duration-500"
+                className="h-full rounded-full bg-blue-600 transition-all duration-500"
                 style={{ width: `${Math.max(15, syncPct)}%` }}
               />
             </div>
@@ -464,12 +474,13 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
         </div>
       )}
 
-      {/* Neon Prism Filter Bar: 5-Day Date Pills + Bulk SKU */}
-      <div className="bi-card bi-card-neon rounded-2xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-indigo-700 mr-1">
-              📅 Fiş Tarixi:
+      {/* Analytical Filter Command Bar */}
+      <div className="bi-card bi-card-neon rounded-xl p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wider text-slate-500 mr-1">
+              <Calendar className="h-3.5 w-3.5 text-slate-400" />
+              Fiş Tarixi
             </span>
             <button
               onClick={() => {
@@ -478,13 +489,13 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
                 setFilters((prev) => ({ ...prev, date: 'ALL', dateFrom: '', dateTo: '' }));
                 setPage(1);
               }}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                 filters.date === 'ALL' && !filters.dateFrom && !filters.dateTo
                   ? 'neon-btn-cyan text-white'
-                  : 'bg-white text-slate-700 border border-slate-200 hover:border-cyan-400 hover:bg-cyan-50/60'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:border-blue-400'
               }`}
             >
-              ✨ Hamısı (5 gün)
+              Hamısı (5g)
             </button>
             {windowDates.map((d) => {
               const isLoaded = (syncStatus?.loadedDates || []).includes(d);
@@ -503,42 +514,42 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
                     }));
                     setPage(1);
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-mono-num font-bold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-mono-num font-semibold transition-all cursor-pointer ${
                     isSelected
                       ? 'neon-btn-cyan text-white'
-                      : 'bg-white text-slate-700 border border-slate-200 hover:border-cyan-400 hover:bg-cyan-50/60'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:border-blue-400'
                   }`}
                 >
                   {formatShortDate(d)}
                   {isLoaded && !isSelected && (
-                    <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   )}
                 </button>
               );
             })}
 
-            {/* Custom All-Dates Range Picker */}
-            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/60 px-2.5 py-1">
-              <span className="text-[11px] font-bold text-indigo-700">📆 Tarix Aralığı:</span>
+            {/* Custom All-Dates Range Picker (Dark-mode perfected) */}
+            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 ml-0.5">
+              <span className="text-[11px] font-semibold text-slate-500">Aralıq:</span>
               <input
                 type="date"
                 value={draftDateFrom}
                 onChange={(e) => setDraftDateFrom(e.target.value)}
                 title="Başlanğıc tarixi"
-                className="h-7 rounded-lg border border-indigo-200 bg-white px-2 text-[11px] font-mono-num font-bold text-slate-700 focus:border-cyan-500 focus:outline-none"
+                className="h-6 rounded-md border border-slate-200 bg-white px-1.5 text-[11px] font-mono-num font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
               />
-              <span className="text-xs font-bold text-slate-400">—</span>
+              <span className="text-[11px] text-slate-400">—</span>
               <input
                 type="date"
                 value={draftDateTo}
                 onChange={(e) => setDraftDateTo(e.target.value)}
                 title="Bitiş tarixi"
-                className="h-7 rounded-lg border border-indigo-200 bg-white px-2 text-[11px] font-mono-num font-bold text-slate-700 focus:border-cyan-500 focus:outline-none"
+                className="h-6 rounded-md border border-slate-200 bg-white px-1.5 text-[11px] font-mono-num font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
               />
               <button
                 onClick={handleApplyDateRange}
                 disabled={!draftDateFrom && !draftDateTo}
-                className="neon-btn-cyan rounded-lg px-2.5 py-1 text-[11px] font-bold text-white disabled:opacity-40 cursor-pointer"
+                className="neon-btn-cyan rounded-md px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40 cursor-pointer"
               >
                 Gətir
               </button>
@@ -546,7 +557,7 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
                 <button
                   onClick={handleClearDateRange}
                   title="Tarix aralığını ləğv et"
-                  className="rounded-lg p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                  className="rounded-md p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -555,20 +566,20 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Status Pills */}
-            <div className="inline-flex items-center rounded-xl bg-indigo-50/80 p-1 border border-indigo-200/80">
+            {/* Status Segmented Control */}
+            <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200">
               {[
                 { val: 'ALL', label: 'Hamısı' },
-                { val: 'Aciq', label: '🟢 Açıq' },
-                { val: 'Kapali', label: '⚪ Kapalı' }
+                { val: 'Aciq', label: 'Açıq' },
+                { val: 'Kapali', label: 'Kapalı' }
               ].map((st) => (
                 <button
                   key={st.val}
                   onClick={() => updateFilter('orderStatus', st.val)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                     filters.orderStatus === st.val
                       ? 'neon-btn-cyan text-white'
-                      : 'text-slate-600 hover:text-indigo-800'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   {st.label}
@@ -578,22 +589,22 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
 
             <button
               onClick={() => setBulkOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                 filters.itemCodes.length > 0 || bulkOpen
                   ? 'neon-btn-violet text-white'
-                  : 'bg-gradient-to-r from-violet-50 to-fuchsia-50 text-violet-800 border border-violet-300 hover:from-violet-100 hover:to-fuchsia-100 shadow-[0_4px_14px_-4px_rgba(139,92,246,0.28)]'
+                  : 'bg-white text-slate-700 border border-slate-200 hover:border-indigo-400'
               }`}
             >
-              <ListFilter className="h-3.5 w-3.5" />
+              <ListFilter className="h-3.5 w-3.5 text-indigo-500" />
               {filters.itemCodes.length > 0
-                ? `🎯 Toplu Məhsul (${filters.itemCodes.length} SKU)`
-                : '🎯 Toplu Məhsul Kodu'}
+                ? `Toplu SKU (${filters.itemCodes.length})`
+                : 'Toplu SKU'}
             </button>
 
             {hasActiveFilters && (
               <button
                 onClick={resetFilters}
-                className="inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 transition-colors cursor-pointer"
               >
                 <RotateCcw className="h-3 w-3" /> Sıfırla
               </button>
@@ -601,33 +612,36 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
           </div>
         </div>
 
-        {/* Row 2: Search, Bəlgə No, Store, Supplier, Supply Type, Order Type */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2">
+        {/* Row 2: Precision Analytical Filters */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2 pt-0.5">
           <div className="relative lg:col-span-2">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-indigo-400" />
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
             <input
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="🔍 Sifariş No, Məhsul, Mağaza, Təchizatçı..."
-              className="w-full h-[36px] rounded-xl border border-indigo-200 bg-white pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none"
+              placeholder="Sifariş No, Məhsul, Mağaza, Təchizatçı..."
+              className="w-full h-[34px] rounded-lg border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
             />
           </div>
 
-          <input
-            type="text"
-            value={docNoInput}
-            onChange={(e) => setDocNoInput(e.target.value)}
-            placeholder="📄 Bəlgə No..."
-            className="w-full h-[36px] rounded-xl border border-indigo-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none"
-          />
+          <div className="relative">
+            <FileText className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+            <input
+              type="text"
+              value={docNoInput}
+              onChange={(e) => setDocNoInput(e.target.value)}
+              placeholder="Bəlgə No..."
+              className="w-full h-[34px] rounded-lg border border-slate-200 bg-white pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+            />
+          </div>
 
           <select
             value={filters.store}
             onChange={(e) => updateFilter('store', e.target.value)}
-            className="h-[36px] w-full rounded-xl border border-indigo-200 bg-white px-2 text-xs font-semibold text-slate-700 focus:border-cyan-500 focus:outline-none"
+            className="h-[34px] w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
           >
-            <option value="ALL">🏪 Mağazalar ({filterOptions.stores?.length || 0})</option>
+            <option value="ALL">Mağazalar ({filterOptions.stores?.length || 0})</option>
             {(filterOptions.stores || []).map((s) => (
               <option key={s.code} value={s.code}>
                 {s.code} — {s.name}
@@ -638,9 +652,9 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
           <select
             value={filters.supplier}
             onChange={(e) => updateFilter('supplier', e.target.value)}
-            className="h-[36px] w-full rounded-xl border border-indigo-200 bg-white px-2 text-xs font-semibold text-slate-700 focus:border-cyan-500 focus:outline-none"
+            className="h-[34px] w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
           >
-            <option value="ALL">🤝 Təchizatçılar ({filterOptions.suppliers?.length || 0})</option>
+            <option value="ALL">Təchizatçılar ({filterOptions.suppliers?.length || 0})</option>
             {(filterOptions.suppliers || []).map((s) => (
               <option key={s.code} value={s.code}>
                 {s.name}
@@ -651,9 +665,9 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
           <select
             value={filters.supplyType}
             onChange={(e) => updateFilter('supplyType', e.target.value)}
-            className="h-[36px] w-full rounded-xl border border-indigo-200 bg-white px-2 text-xs font-semibold text-slate-700 focus:border-cyan-500 focus:outline-none"
+            className="h-[34px] w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
           >
-            <option value="ALL">🚚 Tədarük Tipi</option>
+            <option value="ALL">Tədarük Tipi</option>
             {(filterOptions.supplyTypes || []).map((t) => (
               <option key={t} value={t}>
                 {t}
@@ -664,9 +678,9 @@ export default function OpenOrdersPage({ syncStatus, onSyncStatusUpdate }) {
           <select
             value={filters.orderType}
             onChange={(e) => updateFilter('orderType', e.target.value)}
-            className="h-[36px] w-full rounded-xl border border-indigo-200 bg-white px-2 text-xs font-semibold text-slate-700 focus:border-cyan-500 focus:outline-none"
+            className="h-[34px] w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none"
           >
-            <option value="ALL">📋 Sifariş Tipi</option>
+            <option value="ALL">Sifariş Tipi</option>
             {(filterOptions.orderTypes || []).map((t) => (
               <option key={t} value={t}>
                 {t}
