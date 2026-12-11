@@ -30,8 +30,8 @@ echo.
 :: 2 saniye sonra brauzerde ac
 start "" cmd /c "timeout /t 2 /nobreak >nul && start http://localhost:4000"
 
-:: Node.js serveri baslat (API + Frontend birlikde 4000 portunda)
+:: Node.js serveri baslat (API + Frontend birlikde 4000 portunda, 8GB heap limiti ile)
 cd server
-node index.js
+node --max-old-space-size=8192 index.js
 
 pause

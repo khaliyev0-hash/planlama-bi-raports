@@ -4,8 +4,13 @@ const XLSX = require('xlsx');
 const { sql, getPool } = require('../db');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
-const CACHE_FILE = path.join(DATA_DIR, 'open_orders_cache_v2.json');
+const LEGACY_CACHE_FILE = path.join(DATA_DIR, 'open_orders_cache_v2.json');
+const META_FILE = path.join(DATA_DIR, 'open_orders_meta.json');
 const DAYS_WINDOW = parseInt(process.env.OPEN_ORDERS_DAYS || '5', 10);
+
+function dayCacheFile(dateStr) {
+  return path.join(DATA_DIR, `open_orders_day_${dateStr}.json`);
+}
 
 function ensureDataDir() {
   if (!fs.existsSync(DATA_DIR)) {
@@ -186,14 +191,38 @@ class OpenOrdersService {
 
   _loadDiskCache() {
     try {
-      if (!fs.existsSync(CACHE_FILE)) return;
-      const raw = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
-      if (!raw || !raw.rowsByDate || !Array.isArray(raw.windowDates)) return;
-      this.todayStr = raw.todayStr || this.todayStr;
-      this.windowDates = raw.windowDates;
-      this.rowsByDate = raw.rowsByDate;
+      // Remove legacy monolithic cache file (>300MB) that caused V8 heap OOM
+      if (fs.existsSync(LEGACY_CACHE_FILE)) {
+        try {
+          fs.unlinkSync(LEGACY_CACHE_FILE);
+          console.log('[OpenOrders] Removed legacy monolithic cache file to save RAM.');
+        } catch {}
+      }
+
+      if (!fs.existsSync(META_FILE)) return;
+      const meta = JSON.parse(fs.readFileSync(META_FILE, 'utf8'));
+      if (!meta || !Array.isArray(meta.windowDates)) return;
+
+      this.todayStr = meta.todayStr || this.todayStr;
+      this.windowDates = meta.windowDates;
+      this.rowsByDate = {};
+
+      for (const d of this.windowDates) {
+        const f = dayCacheFile(d);
+        if (fs.existsSync(f)) {
+          try {
+            const rows = JSON.parse(fs.readFileSync(f, 'utf8'));
+            if (Array.isArray(rows)) {
+              this.rowsByDate[d] = rows;
+            }
+          } catch (e) {
+            console.warn(`[OpenOrders] Skipping corrupt day cache ${d}:`, e.message);
+          }
+        }
+      }
+
       this._rebuildAllRows();
-      this.syncState.lastSyncedAt = raw.lastSyncedAt || null;
+      this.syncState.lastSyncedAt = meta.lastSyncedAt || null;
       this.syncState.completedDays = Object.keys(this.rowsByDate);
       this.syncState.totalDays = this.windowDates.length;
       if (this.allRows.length > 0) {
@@ -201,26 +230,59 @@ class OpenOrdersService {
           this.syncState.completedDays.length >= this.windowDates.length ? 'ready' : 'partial';
       }
       console.log(
-        `[OpenOrders] Loaded ${this.allRows.length.toLocaleString()} cached rows across ${this.syncState.completedDays.length} days.`
+        `[OpenOrders] Loaded ${this.allRows.length.toLocaleString()} cached rows across ${this.syncState.completedDays.length} days (per-day cache).`
       );
     } catch (err) {
       console.warn('[OpenOrders] Could not load disk cache:', err.message);
     }
   }
 
-  _saveDiskCache() {
+  _saveMetaCache() {
     try {
       ensureDataDir();
-      const payload = {
+      const meta = {
         todayStr: this.todayStr,
         windowDates: this.windowDates,
-        lastSyncedAt: this.syncState.lastSyncedAt || new Date().toISOString(),
-        rowsByDate: this.rowsByDate
+        lastSyncedAt: this.syncState.lastSyncedAt || new Date().toISOString()
       };
-      fs.writeFileSync(CACHE_FILE, JSON.stringify(payload), 'utf8');
+      fs.writeFileSync(META_FILE, JSON.stringify(meta), 'utf8');
+      // Prune stale day cache files outside current windowDates
+      const keep = new Set(this.windowDates.map((d) => `open_orders_day_${d}.json`));
+      for (const fname of fs.readdirSync(DATA_DIR)) {
+        if (fname.startsWith('open_orders_day_') && fname.endsWith('.json') && !keep.has(fname)) {
+          try {
+            fs.unlinkSync(path.join(DATA_DIR, fname));
+          } catch {}
+        }
+      }
     } catch (err) {
-      console.warn('[OpenOrders] Could not save disk cache:', err.message);
+      console.warn('[OpenOrders] Could not save meta cache:', err.message);
     }
+  }
+
+  _saveDayCache(dateStr) {
+    try {
+      ensureDataDir();
+      const rows = this.rowsByDate[dateStr];
+      if (!Array.isArray(rows)) return;
+      fs.writeFileSync(dayCacheFile(dateStr), JSON.stringify(rows), 'utf8');
+      this._saveMetaCache();
+    } catch (err) {
+      console.warn(`[OpenOrders] Could not save day cache ${dateStr}:`, err.message);
+    }
+  }
+
+  _saveDiskCache(changedDate = null) {
+    if (changedDate) {
+      this._saveDayCache(changedDate);
+      return;
+    }
+    for (const d of this.windowDates) {
+      if (Array.isArray(this.rowsByDate[d])) {
+        this._saveDayCache(d);
+      }
+    }
+    this._saveMetaCache();
   }
 
   async _fetchDbToday() {
@@ -291,7 +353,7 @@ class OpenOrdersService {
               this.syncState.pendingDays = this.syncState.pendingDays.filter((d) => d !== dateStr);
               this.syncState.lastSyncedAt = new Date().toISOString();
               this._rebuildAllRows();
-              this._saveDiskCache();
+              this._saveDayCache(dateStr);
             } catch (err) {
               console.error(`[OpenOrders] Fast sync failed for ${dateStr}:`, err.message);
               this.syncState.failedDays.push({ date: dateStr, error: err.message });
@@ -304,7 +366,7 @@ class OpenOrdersService {
         this.syncState.lastSyncedAt = new Date().toISOString();
         this.syncState.lastDurationMs = Date.now() - tStart;
         this.syncState.status = this.syncState.failedDays.length === 0 ? 'ready' : 'partial';
-        this._saveDiskCache();
+        this._saveMetaCache();
       } catch (err) {
         console.error('[OpenOrders] Fast sync error:', err);
         this.syncState.status = this.allRows.length > 0 ? 'partial' : 'error';
@@ -358,7 +420,7 @@ class OpenOrdersService {
               this.syncState.pendingDays = this.syncState.pendingDays.filter((d) => d !== dateStr);
               this.syncState.lastSyncedAt = new Date().toISOString();
               this._rebuildAllRows();
-              this._saveDiskCache();
+              this._saveDayCache(dateStr);
             } catch (err) {
               console.error(`[OpenOrders] Failed fetching ${dateStr}:`, err.message);
               this.syncState.failedDays.push({ date: dateStr, error: err.message });
@@ -575,7 +637,7 @@ class OpenOrdersService {
       for (const r of res.recordset) rows.push(mapSqlRow(r));
     }
 
-    if (this.customRangeCache.size >= 5) {
+    if (this.customRangeCache.size >= 2) {
       const firstKey = this.customRangeCache.keys().next().value;
       this.customRangeCache.delete(firstKey);
     }

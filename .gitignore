@@ -10,6 +10,7 @@ client/.env
 
 # Huge Local SQL Cache Files (>100MB GitHub limit, auto-regenerated from SQL)
 server/data/*_cache*.json
+server/data/open_orders_*.json
 
 # Logs & OS
 *.log
