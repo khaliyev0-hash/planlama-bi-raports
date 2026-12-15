@@ -15,8 +15,8 @@ const dbConfig = {
     encrypt: false,
     trustServerCertificate: true
   },
-  connectionTimeout: 15000,
-  requestTimeout: 240000
+  connectionTimeout: 30000,
+  requestTimeout: 600000
 };
 
 let poolPromise = null;

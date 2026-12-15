@@ -307,9 +307,21 @@ class OpenOrdersService {
     return rows;
   }
 
+  async _fetchSingleDayWithRetry(dateStr) {
+    try {
+      return await this._fetchSingleDay(dateStr);
+    } catch (err) {
+      if (err && (err.code === 'ETIMEOUT' || String(err.message || '').includes('Timeout'))) {
+        console.warn(`[OpenOrders] Timeout on ${dateStr}, retrying once...`);
+        return await this._fetchSingleDay(dateStr);
+      }
+      throw err;
+    }
+  }
+
   /**
-   * Fast Refresh (~7-9s): Refreshes ONLY today's orders from SQL Server
-   * (plus any missing days if not cached yet). Keeps all 5 days live!
+   * Fast Refresh: Refreshes today + any missing days sequentially (newest first)
+   * to avoid SQL Server contention & ETIMEOUT during peak hours.
    */
   async syncFast() {
     if (this._syncPromise) return this._syncPromise;
@@ -340,27 +352,25 @@ class OpenOrdersService {
         this.syncState.completedDays = targetDates.filter((d) => !daysToFetch.includes(d));
         this.syncState.failedDays = [];
 
-        console.log(`[OpenOrders] Fast sync for: ${daysToFetch.join(', ')}`);
+        console.log(`[OpenOrders] Fast sync (sequential) for: ${daysToFetch.join(', ')}`);
 
-        await Promise.all(
-          daysToFetch.map(async (dateStr) => {
-            try {
-              const rows = await this._fetchSingleDay(dateStr);
-              this.rowsByDate[dateStr] = rows;
-              if (!this.syncState.completedDays.includes(dateStr)) {
-                this.syncState.completedDays.push(dateStr);
-              }
-              this.syncState.pendingDays = this.syncState.pendingDays.filter((d) => d !== dateStr);
-              this.syncState.lastSyncedAt = new Date().toISOString();
-              this._rebuildAllRows();
-              this._saveDayCache(dateStr);
-            } catch (err) {
-              console.error(`[OpenOrders] Fast sync failed for ${dateStr}:`, err.message);
-              this.syncState.failedDays.push({ date: dateStr, error: err.message });
-              this.syncState.pendingDays = this.syncState.pendingDays.filter((d) => d !== dateStr);
+        for (const dateStr of daysToFetch) {
+          try {
+            const rows = await this._fetchSingleDayWithRetry(dateStr);
+            this.rowsByDate[dateStr] = rows;
+            if (!this.syncState.completedDays.includes(dateStr)) {
+              this.syncState.completedDays.push(dateStr);
             }
-          })
-        );
+            this.syncState.pendingDays = this.syncState.pendingDays.filter((d) => d !== dateStr);
+            this.syncState.lastSyncedAt = new Date().toISOString();
+            this._rebuildAllRows();
+            this._saveDayCache(dateStr);
+          } catch (err) {
+            console.error(`[OpenOrders] Fast sync failed for ${dateStr}:`, err.message);
+            this.syncState.failedDays.push({ date: dateStr, error: err.message });
+            this.syncState.pendingDays = this.syncState.pendingDays.filter((d) => d !== dateStr);
+          }
+        }
 
         this._rebuildAllRows();
         this.syncState.lastSyncedAt = new Date().toISOString();
@@ -409,25 +419,23 @@ class OpenOrdersService {
         this.syncState.completedDays = [];
         this.syncState.failedDays = [];
 
-        console.log(`[OpenOrders] Starting full 5-day sync (Aciq + Kapali): ${targetDates[targetDates.length - 1]} .. ${targetDates[0]}`);
+        console.log(`[OpenOrders] Starting sequential 5-day sync (Aciq + Kapali): ${targetDates[targetDates.length - 1]} .. ${targetDates[0]}`);
 
-        await Promise.all(
-          targetDates.map(async (dateStr) => {
-            try {
-              const rows = await this._fetchSingleDay(dateStr);
-              this.rowsByDate[dateStr] = rows;
-              this.syncState.completedDays.push(dateStr);
-              this.syncState.pendingDays = this.syncState.pendingDays.filter((d) => d !== dateStr);
-              this.syncState.lastSyncedAt = new Date().toISOString();
-              this._rebuildAllRows();
-              this._saveDayCache(dateStr);
-            } catch (err) {
-              console.error(`[OpenOrders] Failed fetching ${dateStr}:`, err.message);
-              this.syncState.failedDays.push({ date: dateStr, error: err.message });
-              this.syncState.pendingDays = this.syncState.pendingDays.filter((d) => d !== dateStr);
-            }
-          })
-        );
+        for (const dateStr of targetDates) {
+          try {
+            const rows = await this._fetchSingleDayWithRetry(dateStr);
+            this.rowsByDate[dateStr] = rows;
+            this.syncState.completedDays.push(dateStr);
+            this.syncState.pendingDays = this.syncState.pendingDays.filter((d) => d !== dateStr);
+            this.syncState.lastSyncedAt = new Date().toISOString();
+            this._rebuildAllRows();
+            this._saveDayCache(dateStr);
+          } catch (err) {
+            console.error(`[OpenOrders] Failed fetching ${dateStr}:`, err.message);
+            this.syncState.failedDays.push({ date: dateStr, error: err.message });
+            this.syncState.pendingDays = this.syncState.pendingDays.filter((d) => d !== dateStr);
+          }
+        }
 
         this._rebuildAllRows();
         this.syncState.lastSyncedAt = new Date().toISOString();
