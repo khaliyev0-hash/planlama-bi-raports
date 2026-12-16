@@ -10,7 +10,15 @@ import {
   X,
   RotateCcw,
   Sparkles,
-  Search
+  Search,
+  TrendingUp,
+  TrendingDown,
+  ShieldAlert,
+  Package,
+  Wallet,
+  Clock,
+  Store,
+  SlidersHorizontal
 } from 'lucide-react';
 import { formatNumber, formatCurrency } from '../utils/formatters';
 import ExcelColumnFilter from '../components/ExcelColumnFilter';
@@ -31,21 +39,68 @@ function parseBulkCodes(text) {
 }
 
 const MODE_TABS = [
-  { id: 'auto', label: '📊 Stok & Satış (Avto)' },
-  { id: 'budget', label: '💰 Büdcə Əsaslı (AZN)' },
-  { id: 'boxes', label: '📦 Qutu Əsaslı' }
+  { id: 'auto', label: 'Ağıllı Forecast (Avto)' },
+  { id: 'budget', label: 'Büdcə Əsaslı (AZN)' },
+  { id: 'boxes', label: 'Sabit Qutu Sayı' }
+];
+
+const FORECAST_MODELS = [
+  { id: 'weighted', label: 'Çəkili (50% 30G · 30% 90G · 20% 1İl)' },
+  { id: 'trend', label: 'Trend + Mövsümilik' },
+  { id: 'recent30', label: 'Son 30 Gün Sürəti' },
+  { id: 'annual', label: '1 İllik Sabit Orta' }
 ];
 
 const BUDGET_PRESETS = [10000, 25000, 50000, 100000];
 const BOX_PRESETS = [1, 2, 3, 5, 10];
 const DAY_PRESETS = [7, 14, 21, 30, 45];
+const LEAD_PRESETS = [2, 4, 7, 14];
+const SERVICE_LEVELS = [90, 95, 98, 99];
+const LIFT_PRESETS = [0, 20, 50, 100];
+
+function RiskBadge({ status }) {
+  const styles = {
+    'KRİTİK': 'bg-rose-500/15 text-rose-500 border-rose-500/40',
+    'RİSKLİ': 'bg-amber-500/15 text-amber-500 border-amber-500/40',
+    'NORMAL': 'bg-emerald-500/15 text-emerald-500 border-emerald-500/35',
+    'OVER-STOK': 'bg-sky-500/15 text-sky-400 border-sky-500/35',
+    'HƏRƏKƏTSİZ': 'bg-slate-500/15 text-slate-400 border-slate-500/35'
+  };
+  return (
+    <span className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${styles[status] || styles.NORMAL}`}>
+      {status}
+    </span>
+  );
+}
+
+function AbcBadge({ cls }) {
+  const styles = {
+    A: 'bg-fuchsia-500/20 text-fuchsia-400 border-fuchsia-500/40',
+    B: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/35',
+    C: 'bg-slate-500/15 text-slate-400 border-slate-500/30'
+  };
+  return (
+    <span className={`inline-flex items-center justify-center w-5 h-5 rounded border font-mono-num text-[10px] font-extrabold ${styles[cls] || styles.C}`}>
+      {cls || 'C'}
+    </span>
+  );
+}
 
 export default function OrderPage() {
   const [stores, setStores] = useState([]);
   const [skuText, setSkuText] = useState('');
   const [storeCode, setStoreCode] = useState('ALL');
   const [mode, setMode] = useState('auto'); // auto | budget | boxes
-  const [targetDays, setTargetDays] = useState(30);
+
+  // Enterprise Forecast Parameters
+  const [forecastModel, setForecastModel] = useState('weighted');
+  const [targetDays, setTargetDays] = useState(21);
+  const [leadTimeDays, setLeadTimeDays] = useState(4);
+  const [serviceLevel, setServiceLevel] = useState(95);
+  const [promoLiftPct, setPromoLiftPct] = useState(0);
+  const [roundingRule, setRoundingRule] = useState('round');
+  const [respectDepotStock, setRespectDepotStock] = useState(false);
+
   const [targetBudgetAzn, setTargetBudgetAzn] = useState(50000);
   const [fixedBoxes, setFixedBoxes] = useState(1);
   const [onlyOrderOpen, setOnlyOrderOpen] = useState(true);
@@ -63,6 +118,7 @@ export default function OrderPage() {
   const [pageSize, setPageSize] = useState(50);
   const [resultSearch, setResultSearch] = useState('');
   const [resultStoreFilter, setResultStoreFilter] = useState('ALL');
+  const [riskQuickFilter, setRiskQuickFilter] = useState('ALL');
   const [colFilters, setColFilters] = useState({});
 
   const parsedCodes = useMemo(() => parseBulkCodes(skuText), [skuText]);
@@ -74,7 +130,7 @@ export default function OrderPage() {
       .catch(() => {});
   }, []);
 
-  const handleCalculate = async (overrideParams = {}) => {
+  const handleCalculate = async () => {
     const codes = parsedCodes;
     if (codes.length === 0 && storeCode === 'ALL') {
       setError('Zəhmət olmasa əvvəlcə məhsul kodlarını yapışdırın və ya bir mağaza seçin.');
@@ -88,10 +144,16 @@ export default function OrderPage() {
       const payload = {
         itemCodes: codes,
         storeCode,
-        mode: overrideParams.mode ?? mode,
-        targetDays: overrideParams.targetDays ?? targetDays,
-        targetBudgetAzn: overrideParams.targetBudgetAzn ?? targetBudgetAzn,
-        fixedBoxes: overrideParams.fixedBoxes ?? fixedBoxes,
+        mode,
+        forecastModel,
+        targetDays,
+        leadTimeDays,
+        serviceLevel,
+        promoLiftPct,
+        roundingRule,
+        respectDepotStock,
+        targetBudgetAzn,
+        fixedBoxes,
         onlyOrderOpen,
         onlyPositiveOrder,
         onlyWithSales
@@ -108,12 +170,15 @@ export default function OrderPage() {
       setItems(data.items || []);
       setMeta({
         mode: data.mode,
+        forecastModel: data.forecastModel,
         targetBudgetAzn: data.targetBudgetAzn,
         durationMs: data.durationMs
       });
+      setRiskQuickFilter('ALL');
+      setColFilters({});
       setPage(1);
       setToast(
-        `🚀 Sifariş planı ${(data.durationMs / 1000).toFixed(1)} saniyəyə hesablandı: ${formatNumber(data.summary.totalBoxes)} qutu · ${formatCurrency(data.summary.totalAmount, 2)}`
+        `Forecast sifariş planı ${(data.durationMs / 1000).toFixed(1)} san-də hesablandı: ${formatNumber(data.summary.totalBoxes)} qutu · ${formatCurrency(data.summary.totalAmount, 2)} · ${data.summary.criticalCount} kritik sətir`
       );
     } catch (err) {
       setError(err.message);
@@ -122,7 +187,7 @@ export default function OrderPage() {
     }
   };
 
-  // Inline box edit per row (keyed by storeCode + itemCode so filtering never breaks edits)
+  // Inline box edit per row (recalculates orderQty, orderAmount & postOrderDays live!)
   const handleRowBoxChange = (rowStoreCode, rowItemCode, newBoxesRaw) => {
     const boxes = Math.max(0, parseInt(newBoxesRaw, 10) || 0);
     setItems((prev) =>
@@ -131,7 +196,10 @@ export default function OrderPage() {
         const boxSize = r.boxSize || r.boxQty || 1;
         const orderQty = Number((boxes * boxSize).toFixed(2));
         const orderAmount = Number((orderQty * (r.purchasePrice || 0)).toFixed(2));
-        return { ...r, orderBoxes: boxes, orderQty, orderAmount };
+        const postStock = (r.effectiveStock || 0) + orderQty;
+        const postOrderDays =
+          r.dailySales > 0 ? Math.min(999, Number((postStock / r.dailySales).toFixed(1))) : postStock > 0 ? 999 : 0;
+        return { ...r, orderBoxes: boxes, orderQty, orderAmount, postOrderDays };
       })
     );
   };
@@ -156,6 +224,7 @@ export default function OrderPage() {
       .map(([k, arr]) => [k, new Set(arr.map(String))]);
     return items.filter((r) => {
       if (resultStoreFilter !== 'ALL' && String(r.storeCode) !== resultStoreFilter) return false;
+      if (riskQuickFilter !== 'ALL' && r.riskStatus !== riskQuickFilter) return false;
       if (q) {
         const match =
           String(r.itemCode || '').toLowerCase().includes(q) ||
@@ -169,7 +238,7 @@ export default function OrderPage() {
       }
       return true;
     });
-  }, [items, resultSearch, resultStoreFilter, colFilters]);
+  }, [items, resultSearch, resultStoreFilter, riskQuickFilter, colFilters]);
 
   const getOrderColOptions = (colKey) => {
     const q = resultSearch.trim().toLowerCase();
@@ -178,6 +247,7 @@ export default function OrderPage() {
       .map(([k, arr]) => [k, new Set(arr.map(String))]);
     const base = items.filter((r) => {
       if (resultStoreFilter !== 'ALL' && String(r.storeCode) !== resultStoreFilter) return false;
+      if (riskQuickFilter !== 'ALL' && r.riskStatus !== riskQuickFilter) return false;
       if (q) {
         const match =
           String(r.itemCode || '').toLowerCase().includes(q) ||
@@ -208,51 +278,58 @@ export default function OrderPage() {
     setPage(1);
   };
 
-  // Live recalculated summary (reflects any manual box edits!)
+  // Live recalculated summary (reflects manual edits!)
   const liveSummary = useMemo(() => {
     let totalBoxes = 0;
     let totalQty = 0;
     let totalAmount = 0;
+    let criticalCount = 0;
+    let postDaysSum = 0;
+    let postDaysCnt = 0;
     const storeSet = new Set();
     const skuSet = new Set();
-    let orderedRows = 0;
 
     for (const r of items) {
       totalBoxes += Number(r.orderBoxes) || 0;
       totalQty += Number(r.orderQty) || 0;
       totalAmount += Number(r.orderAmount) || 0;
+      if (r.riskStatus === 'KRİTİK') criticalCount += 1;
       if ((Number(r.orderBoxes) || 0) > 0) {
-        orderedRows += 1;
         storeSet.add(r.storeCode);
         skuSet.add(r.itemCode);
+        if (r.postOrderDays < 999) {
+          postDaysSum += r.postOrderDays;
+          postDaysCnt += 1;
+        }
       }
     }
 
     return {
       rowCount: items.length,
-      orderedRows,
+      criticalCount,
       storeCount: storeSet.size,
       skuCount: skuSet.size,
       totalBoxes,
       totalQty: Number(totalQty.toFixed(2)),
-      totalAmount: Number(totalAmount.toFixed(2))
+      totalAmount: Number(totalAmount.toFixed(2)),
+      avgPostDays: postDaysCnt > 0 ? Number((postDaysSum / postDaysCnt).toFixed(1)) : 0
     };
   }, [items]);
 
   const handleExportExcel = async () => {
-    if (items.length === 0) return;
+    if (filteredItems.length === 0) return;
     setExporting(true);
     try {
       const res = await fetch('/api/order/export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items })
+        body: JSON.stringify({ items: filteredItems })
       });
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `order_plan_${mode}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.download = `forecast_order_plan_${forecastModel}_${new Date().toISOString().slice(0, 10)}.xlsx`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -269,6 +346,8 @@ export default function OrderPage() {
     setStoreCode('ALL');
     setResultSearch('');
     setResultStoreFilter('ALL');
+    setRiskQuickFilter('ALL');
+    setColFilters({});
     setItems([]);
     setMeta(null);
     setError(null);
@@ -282,78 +361,77 @@ export default function OrderPage() {
 
   return (
     <div className="space-y-4 pb-6">
-      {/* Header */}
+      {/* Executive Header */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-2xl font-extrabold tracking-tight flex items-center gap-2">
-              <span>🛒</span>
-              <span className="text-neon-grad">Order</span>
+            <h2 className="text-xl font-bold tracking-tight text-slate-900">
+              Ağıllı Sifariş &amp; Forecast Planı
             </h2>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 border border-amber-300/80 px-3.5 py-1 text-xs font-bold text-amber-800 shadow-xs">
-              ✨ Stok + Açıq Sifariş + 1 İllik Satış + Alış Qiyməti
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-700">
+              Multi-Horizon (30G · 90G · 1İl) + Safety Stock + ABC + Lead Time
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1 font-medium">
-            Məhsul kodlarını əlavə edin — sistem stok, 5 günlük açıq sifariş və 1 illik satışa əsasən avtomatik, büdcəyə (məs. 50,000 ₼) və ya qutu sayına görə sifariş planı yaratsın.
+            30/90/365 günlük real satış sürəti, trend %, tələb dəyişkənliyi (σ), çatdırılma müddəti və xidmət səviyyəsinə əsasən dəqiq sifariş proqnozu.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {items.length > 0 && (
             <button
               onClick={handleReset}
-              className="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 transition-colors cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" /> Sıfırla
             </button>
           )}
           <button
             onClick={handleExportExcel}
-            disabled={exporting || items.length === 0}
-            className="neon-btn-emerald inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white disabled:opacity-45 transition-all cursor-pointer"
+            disabled={exporting || filteredItems.length === 0}
+            className="neon-btn-emerald inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-45 transition-all cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
-            {exporting ? '⏳ Hazırlanır...' : '📊 Sifarişi Excel-ə Yüklə (.xlsx)'}
+            {exporting ? 'Hazırlanır...' : 'Forecast Excel (.xlsx)'}
           </button>
         </div>
       </div>
 
-      {/* Main Order Configuration Card */}
-      <div className="bi-card bi-card-neon rounded-2xl p-4 space-y-4">
+      {/* Forecast & Replenishment Studio Card */}
+      <div className="bi-card bi-card-neon rounded-xl p-4 space-y-3.5">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Left: Bulk SKU Paste Box */}
-          <div className="lg:col-span-5 space-y-2">
+          <div className="lg:col-span-4 flex flex-col space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-extrabold text-slate-800">
-                🎯 Məhsul Kodları (Excel-dən yapışdırın)
+              <label className="text-xs font-bold text-slate-800">
+                Məhsul Kodları (Excel-dən yapışdırın)
               </label>
-              <span className="font-mono-num rounded-md bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 py-0.5 text-[10.5px] font-bold text-white">
-                {parsedCodes.length} çeşid
+              <span className="font-mono-num rounded-md bg-blue-600/20 border border-blue-500/30 px-2 py-0.5 text-[10.5px] font-bold text-sky-400">
+                {parsedCodes.length} SKU
               </span>
             </div>
             <textarea
-              rows={4}
+              rows={5}
               value={skuText}
               onChange={(e) => setSkuText(e.target.value)}
-              placeholder={"Məhsul kodlarını bura yapışdırın (10, 50, 100+ çeşid)...\nMəsələn:\n100001\n100002\n112611"}
-              className="w-full rounded-xl border border-indigo-200 bg-white p-3 font-mono-num text-xs text-slate-900 placeholder:text-slate-400 focus:border-fuchsia-500 focus:ring-2 focus:ring-fuchsia-200 focus:outline-none resize-y"
+              placeholder={"Məhsul kodlarını yapışdırın...\nMəsələn:\n100162\n112611\n100004"}
+              className="w-full flex-1 rounded-lg border border-slate-200 bg-white p-2.5 font-mono-num text-xs text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none resize-y"
             />
           </div>
 
-          {/* Right: Store + Mode Selector + Mode Parameters */}
-          <div className="lg:col-span-7 flex flex-col justify-between space-y-3">
-            {/* Mode Tabs */}
+          {/* Right: Mode + Forecast Model + Replenishment Parameters */}
+          <div className="lg:col-span-8 flex flex-col justify-between space-y-3">
+            {/* Top Row: Mode Tabs + Store Dropdown */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex flex-wrap items-center rounded-xl bg-indigo-50/80 p-1 border border-indigo-200/80 gap-1">
+              <div className="inline-flex flex-wrap items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200 gap-0.5">
                 {MODE_TABS.map((t) => (
                   <button
                     key={t.id}
                     onClick={() => setMode(t.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                       mode === t.id
-                        ? 'neon-btn-amber text-white'
-                        : 'text-slate-600 hover:text-indigo-800'
+                        ? 'neon-btn-cyan text-white'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     {t.label}
@@ -364,9 +442,9 @@ export default function OrderPage() {
               <select
                 value={storeCode}
                 onChange={(e) => setStoreCode(e.target.value)}
-                className="h-[36px] rounded-xl border border-indigo-200 bg-white px-2.5 text-xs font-bold text-slate-700 focus:border-cyan-500 focus:outline-none max-w-[230px]"
+                className="h-[34px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 focus:border-cyan-500 focus:outline-none max-w-[240px]"
               >
-                <option value="ALL">🏪 Bütün Mağazalar ({stores.length})</option>
+                <option value="ALL">Bütün Mağazalar ({stores.length})</option>
                 {stores.map((s) => (
                   <option key={s.code} value={s.code}>
                     {s.code} — {s.name}
@@ -375,52 +453,151 @@ export default function OrderPage() {
               </select>
             </div>
 
-            {/* Dynamic Mode Controls */}
-            <div className="rounded-xl border border-indigo-100 bg-gradient-to-r from-slate-50 via-indigo-50/40 to-amber-50/40 p-3">
+            {/* Forecast Engine & Statistical Parameters Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              {/* Forecast Model */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                  <SlidersHorizontal className="h-3 w-3 text-cyan-400" /> Forecast Modeli
+                </label>
+                <select
+                  value={forecastModel}
+                  onChange={(e) => setForecastModel(e.target.value)}
+                  className="w-full h-8 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-800 focus:border-cyan-500 focus:outline-none"
+                >
+                  {FORECAST_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Lead Time */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Çatdırılma (Lead Time)
+                </label>
+                <div className="flex items-center gap-1">
+                  {LEAD_PRESETS.map((lt) => (
+                    <button
+                      key={lt}
+                      type="button"
+                      onClick={() => setLeadTimeDays(lt)}
+                      className={`flex-1 h-8 rounded-md font-mono-num text-[11px] font-bold cursor-pointer ${
+                        leadTimeDays === lt
+                          ? 'neon-btn-cyan text-white'
+                          : 'bg-white border border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {lt}g
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Service Level (Z-Score) */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Xidmət Səviyyəsi (SS)
+                </label>
+                <div className="flex items-center gap-1">
+                  {SERVICE_LEVELS.map((sl) => (
+                    <button
+                      key={sl}
+                      type="button"
+                      onClick={() => setServiceLevel(sl)}
+                      className={`flex-1 h-8 rounded-md font-mono-num text-[11px] font-bold cursor-pointer ${
+                        serviceLevel === sl
+                          ? 'neon-btn-emerald text-white'
+                          : 'bg-white border border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {sl}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Promo / Seasonal Lift */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Promo / Mövsüm Lift ({promoLiftPct >= 0 ? `+${promoLiftPct}%` : `${promoLiftPct}%`})
+                </label>
+                <div className="flex items-center gap-1">
+                  {LIFT_PRESETS.map((lf) => (
+                    <button
+                      key={lf}
+                      type="button"
+                      onClick={() => setPromoLiftPct(lf)}
+                      className={`flex-1 h-8 rounded-md font-mono-num text-[11px] font-bold cursor-pointer ${
+                        promoLiftPct === lf
+                          ? 'neon-btn-violet text-white'
+                          : 'bg-white border border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      +{lf}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Dynamic Mode-Specific Bar */}
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 flex flex-wrap items-center justify-between gap-3">
               {mode === 'auto' && (
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs font-bold text-slate-700 mr-1">📅 Hədəf Stok Günü:</span>
+                    <span className="text-xs font-bold text-slate-700 mr-1">Hədəf Stok Günü:</span>
                     {DAY_PRESETS.map((d) => (
                       <button
                         key={d}
                         onClick={() => setTargetDays(d)}
-                        className={`rounded-lg px-2.5 py-1 text-xs font-mono-num font-bold transition-all cursor-pointer ${
+                        className={`rounded-md px-2.5 py-1 text-xs font-mono-num font-bold cursor-pointer ${
                           targetDays === d
                             ? 'neon-btn-cyan text-white'
-                            : 'bg-white text-slate-700 border border-indigo-200 hover:border-cyan-400'
+                            : 'bg-white text-slate-700 border border-slate-200'
                         }`}
                       >
-                        {d} gün
+                        {d}g
                       </button>
                     ))}
-                  </div>
-                  <div className="flex items-center gap-1.5">
                     <input
                       type="number"
                       min={1}
                       max={365}
                       value={targetDays}
                       onChange={(e) => setTargetDays(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-20 h-[32px] rounded-lg border border-indigo-200 bg-white px-2.5 font-mono-num text-xs font-bold text-center"
+                      className="w-16 h-7 rounded-md border border-slate-200 bg-white px-2 font-mono-num text-xs font-bold text-center"
                     />
-                    <span className="text-xs text-slate-500 font-semibold">gün</span>
                   </div>
-                </div>
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <span className="text-slate-500 font-semibold">Yuvarlaqlaşdır:</span>
+                    <select
+                      value={roundingRule}
+                      onChange={(e) => setRoundingRule(e.target.value)}
+                      className="h-7 rounded-md border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700"
+                    >
+                      <option value="round">Ən yaxın qutu</option>
+                      <option value="ceil">Yuxarı (Stokout olmasın)</option>
+                      <option value="floor">Aşağı (Artıq olmasın)</option>
+                    </select>
+                  </div>
+                </>
               )}
 
               {mode === 'budget' && (
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs font-bold text-slate-700 mr-1">💰 Hədəf Büdcə:</span>
+                    <span className="text-xs font-bold text-slate-700 mr-1">Hədəf Büdcə (AZN):</span>
                     {BUDGET_PRESETS.map((b) => (
                       <button
                         key={b}
                         onClick={() => setTargetBudgetAzn(b)}
-                        className={`rounded-lg px-2.5 py-1 text-xs font-mono-num font-bold transition-all cursor-pointer ${
+                        className={`rounded-md px-2.5 py-1 text-xs font-mono-num font-bold cursor-pointer ${
                           targetBudgetAzn === b
                             ? 'neon-btn-amber text-white'
-                            : 'bg-white text-slate-700 border border-indigo-200 hover:border-amber-400'
+                            : 'bg-white text-slate-700 border border-slate-200'
                         }`}
                       >
                         {formatNumber(b)} ₼
@@ -434,57 +611,54 @@ export default function OrderPage() {
                       step={500}
                       value={targetBudgetAzn}
                       onChange={(e) => setTargetBudgetAzn(Math.max(0, Number(e.target.value) || 0))}
-                      className="w-28 h-[32px] rounded-lg border border-amber-300 bg-white px-2.5 font-mono-num text-xs font-bold text-right"
+                      className="w-28 h-7 rounded-md border border-amber-400 bg-white px-2 font-mono-num text-xs font-bold text-right"
                     />
-                    <span className="text-xs font-bold text-amber-700">AZN</span>
+                    <span className="text-xs font-bold text-amber-500">AZN</span>
                   </div>
-                </div>
+                </>
               )}
 
               {mode === 'boxes' && (
-                <div className="flex flex-wrap items-center justify-between gap-3">
+                <>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs font-bold text-slate-700 mr-1">📦 Sabit Qutu Sayı:</span>
+                    <span className="text-xs font-bold text-slate-700 mr-1">Sabit Qutu Sayı:</span>
                     {BOX_PRESETS.map((bx) => (
                       <button
                         key={bx}
                         onClick={() => setFixedBoxes(bx)}
-                        className={`rounded-lg px-3 py-1 text-xs font-mono-num font-bold transition-all cursor-pointer ${
+                        className={`rounded-md px-2.5 py-1 text-xs font-mono-num font-bold cursor-pointer ${
                           fixedBoxes === bx
                             ? 'neon-btn-violet text-white'
-                            : 'bg-white text-slate-700 border border-indigo-200 hover:border-violet-400'
+                            : 'bg-white text-slate-700 border border-slate-200'
                         }`}
                       >
                         {bx} Qutu
                       </button>
                     ))}
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      min={1}
-                      max={999}
-                      value={fixedBoxes}
-                      onChange={(e) => setFixedBoxes(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-20 h-[32px] rounded-lg border border-violet-300 bg-white px-2.5 font-mono-num text-xs font-bold text-center"
-                    />
-                    <span className="text-xs font-bold text-violet-700">qutu</span>
-                  </div>
-                </div>
+                  <input
+                    type="number"
+                    min={1}
+                    max={999}
+                    value={fixedBoxes}
+                    onChange={(e) => setFixedBoxes(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-20 h-7 rounded-md border border-violet-400 bg-white px-2 font-mono-num text-xs font-bold text-center"
+                  />
+                </>
               )}
             </div>
 
             {/* Checkboxes + Calculate Button */}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-600">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-medium text-slate-600">
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={onlyOrderOpen}
                     onChange={(e) => setOnlyOrderOpen(e.target.checked)}
-                    className="rounded border-indigo-300 text-indigo-600"
+                    className="rounded border-slate-300 text-blue-600"
                   />
-                  Yalnız Sifarişə Açıq (BELİ)
+                  Sifarişə Açıq (BELİ)
                 </label>
 
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -492,9 +666,9 @@ export default function OrderPage() {
                     type="checkbox"
                     checked={onlyPositiveOrder}
                     onChange={(e) => setOnlyPositiveOrder(e.target.checked)}
-                    className="rounded border-indigo-300 text-indigo-600"
+                    className="rounded border-slate-300 text-blue-600"
                   />
-                  Yalnız Sifarişi &gt; 0
+                  Sifarişi &gt; 0
                 </label>
 
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -502,26 +676,36 @@ export default function OrderPage() {
                     type="checkbox"
                     checked={onlyWithSales}
                     onChange={(e) => setOnlyWithSales(e.target.checked)}
-                    className="rounded border-indigo-300 text-indigo-600"
+                    className="rounded border-slate-300 text-blue-600"
                   />
-                  Yalnız Satışı Olanlar
+                  Satışı Olanlar
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-cyan-600 font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={respectDepotStock}
+                    onChange={(e) => setRespectDepotStock(e.target.checked)}
+                    className="rounded border-cyan-400 text-cyan-600"
+                  />
+                  Depo Stoku Limiti (Tip 40)
                 </label>
               </div>
 
               <button
-                onClick={() => handleCalculate()}
+                onClick={handleCalculate}
                 disabled={loading}
-                className="neon-btn-cyan inline-flex items-center gap-2 rounded-xl px-5 py-2 text-xs font-extrabold text-white disabled:opacity-50 transition-all cursor-pointer"
+                className="neon-btn-cyan inline-flex items-center gap-2 rounded-lg px-5 py-2 text-xs font-bold text-white disabled:opacity-50 transition-all cursor-pointer"
               >
                 {loading ? (
                   <>
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                    ⏳ Hesablanır...
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                    Forecast Hesablanır...
                   </>
                 ) : (
                   <>
-                    <Calculator className="h-4 w-4" />
-                    🚀 Sifarişi Hesabla
+                    <Calculator className="h-3.5 w-3.5" />
+                    Forecast Sifarişi Hesabla
                   </>
                 )}
               </button>
@@ -531,76 +715,128 @@ export default function OrderPage() {
       </div>
 
       {toast && (
-        <div className="rounded-2xl border border-emerald-300 bg-gradient-to-r from-emerald-50 to-teal-50 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-900 font-bold shadow-xs">
+        <div className="rounded-xl border border-emerald-500/35 bg-emerald-50 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-800 font-semibold">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
             <span>{toast}</span>
           </div>
-          <button onClick={() => setToast(null)} className="text-emerald-600 hover:text-emerald-900 cursor-pointer">
+          <button onClick={() => setToast(null)} className="text-emerald-600 cursor-pointer">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
       {error && (
-        <div className="rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 flex items-center gap-2.5 text-xs text-rose-800 font-semibold">
-          <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
-          <span>⚠️ {error}</span>
+        <div className="rounded-xl border border-rose-500/35 bg-rose-50 px-4 py-3 flex items-center gap-2.5 text-xs text-rose-800 font-semibold">
+          <AlertCircle className="h-4 w-4 text-rose-500 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
-      {/* Live Order Summary Strip */}
+      {/* 5 Glowing Forecast Intelligence KPI Cards */}
       {items.length > 0 && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="bi-card rounded-2xl p-3.5">
-            <div className="text-[11px] font-bold text-slate-500">📦 Toplam Sifariş Qutusu</div>
-            <div className="font-mono-num text-xl font-extrabold text-violet-700 mt-1">
-              {formatNumber(liveSummary.totalBoxes)} qutu
-            </div>
-          </div>
-          <div className="bi-card rounded-2xl p-3.5">
-            <div className="text-[11px] font-bold text-slate-500">🔢 Toplam Sifariş Miqdarı</div>
-            <div className="font-mono-num text-xl font-extrabold text-cyan-700 mt-1">
-              {formatNumber(liveSummary.totalQty, 0)} ədəd
-            </div>
-          </div>
-          <div className="bi-card rounded-2xl p-3.5">
-            <div className="text-[11px] font-bold text-slate-500 flex items-center justify-between">
-              <span>💰 Toplam Sifariş Məbləği</span>
-              {meta?.mode === 'budget' && meta?.targetBudgetAzn > 0 && (
-                <span className="font-mono-num text-[10.5px] text-emerald-600 font-extrabold">
-                  {((liveSummary.totalAmount / meta.targetBudgetAzn) * 100).toFixed(1)}%
-                </span>
-              )}
-            </div>
-            <div className="font-mono-num text-xl font-extrabold text-emerald-700 mt-1">
-              {formatCurrency(liveSummary.totalAmount, 2)}
-            </div>
-          </div>
-          <div className="bi-card rounded-2xl p-3.5">
-            <div className="text-[11px] font-bold text-slate-500">🏪 Əhatə (Sifarişli)</div>
-            <div className="font-mono-num text-xl font-extrabold text-indigo-700 mt-1">
-              {liveSummary.storeCount} mağaza · {liveSummary.skuCount} SKU
-            </div>
-          </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+          {[
+            {
+              label: 'TOPLAM SİFARİŞ QUTUSU',
+              value: `${formatNumber(liveSummary.totalBoxes)} qutu`,
+              sub: `${formatNumber(liveSummary.totalQty, 0)} ədəd`,
+              topBar: 'bg-blue-500',
+              stroke: '#3B82F6',
+              iconBg: 'bg-blue-500/15 text-blue-400 border-blue-500/30',
+              Icon: Package
+            },
+            {
+              label: 'TOPLAM SİFARİŞ MƏBLƏĞİ',
+              value: formatCurrency(liveSummary.totalAmount, 2),
+              sub:
+                meta?.mode === 'budget' && meta?.targetBudgetAzn > 0
+                  ? `Büdcə icrası: ${((liveSummary.totalAmount / meta.targetBudgetAzn) * 100).toFixed(1)}%`
+                  : `Alış qiyməti ilə cəmi`,
+              topBar: 'bg-emerald-500',
+              stroke: '#10B981',
+              iconBg: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+              Icon: Wallet
+            },
+            {
+              label: 'KRİTİK STOKOUT RİSKİ',
+              value: `${formatNumber(liveSummary.criticalCount)} sətir`,
+              sub: riskQuickFilter === 'KRİTİK' ? 'Filtr aktivdir (hamısı üçün kliklə)' : 'Yalnız kritiklərə baxmaq üçün kliklə',
+              topBar: 'bg-rose-500',
+              stroke: '#F43F5E',
+              iconBg: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+              Icon: ShieldAlert,
+              onClick: () => {
+                setRiskQuickFilter((prev) => (prev === 'KRİTİK' ? 'ALL' : 'KRİTİK'));
+                setPage(1);
+              }
+            },
+            {
+              label: 'SİFARİŞDƏN SONRA ÖRTÜK',
+              value: `${liveSummary.avgPostDays} gün`,
+              sub: `Hədəf: ${targetDays}g + LT: ${leadTimeDays}g (SL ${serviceLevel}%)`,
+              topBar: 'bg-cyan-400',
+              stroke: '#06B6D4',
+              iconBg: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30',
+              Icon: Clock
+            },
+            {
+              label: 'ƏHATƏ (SİFARİŞLİ)',
+              value: `${liveSummary.storeCount} mağaza`,
+              sub: `${liveSummary.skuCount} aktiv SKU · ${formatNumber(liveSummary.rowCount)} sətir`,
+              topBar: 'bg-violet-500',
+              stroke: '#A855F7',
+              iconBg: 'bg-violet-500/15 text-violet-400 border-violet-500/30',
+              Icon: Store
+            }
+          ].map((k) => {
+            const Icon = k.Icon;
+            return (
+              <div
+                key={k.label}
+                onClick={k.onClick}
+                className={`intel-kpi-card p-3.5 flex flex-col justify-between ${k.onClick ? 'cursor-pointer' : ''}`}
+              >
+                <div
+                  className={`absolute top-0 left-0 right-0 h-[2.5px] ${k.topBar}`}
+                  style={{ boxShadow: `0 0 14px ${k.stroke}` }}
+                />
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                      {k.label}
+                    </div>
+                    <div className="font-mono-num text-lg font-extrabold text-slate-900 mt-1.5 leading-none">
+                      {k.value}
+                    </div>
+                  </div>
+                  <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${k.iconBg}`}>
+                    <Icon className="h-3.5 w-3.5" />
+                  </div>
+                </div>
+                <div className="text-[10px] text-slate-500 font-medium truncate mt-2">{k.sub}</div>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* Order Results Table */}
-      <div className="bi-card bi-card-neon rounded-2xl overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-indigo-100/80 bg-gradient-to-r from-white via-amber-50/40 to-orange-50/40">
-          <div className="inline-flex items-center gap-2 text-sm font-extrabold text-slate-900">
-            🛒 Sifariş Planı Cədvəli
-            <span className="font-mono-num rounded-full bg-gradient-to-r from-amber-500 to-rose-500 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-sm">
-              {formatNumber(filteredItems.length)}{filteredItems.length !== items.length ? ` / ${formatNumber(items.length)}` : ''} sətir
+      {/* Forecast Order Plan Results Table */}
+      <div className="bi-card bi-card-neon rounded-xl overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 border-b border-slate-200 bg-slate-50">
+          <div className="inline-flex items-center gap-2 text-[13px] font-bold text-slate-900">
+            Forecast Sifariş Planı Cədvəli
+            <span className="font-mono-num rounded-md bg-blue-600/15 border border-blue-500/25 px-2 py-0.5 text-[11px] font-bold text-sky-400">
+              {formatNumber(filteredItems.length)}
+              {filteredItems.length !== items.length ? ` / ${formatNumber(items.length)}` : ''} sətir
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 font-semibold">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 font-medium">
             {items.length > 0 && (
               <>
                 <div className="relative">
-                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-amber-500" />
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                   <input
                     type="text"
                     value={resultSearch}
@@ -608,8 +844,8 @@ export default function OrderPage() {
                       setResultSearch(e.target.value);
                       setPage(1);
                     }}
-                    placeholder="🔍 Nəticələrdə axtar (kod, ad, təchizatçı)..."
-                    className="h-8 w-56 rounded-xl border border-indigo-200 bg-white pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
+                    placeholder="Kod, ad, təchizatçı axtar..."
+                    className="h-7 w-52 rounded-lg border border-slate-200 bg-white pl-8 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none"
                   />
                 </div>
                 {resultStores.length > 1 && (
@@ -619,9 +855,9 @@ export default function OrderPage() {
                       setResultStoreFilter(e.target.value);
                       setPage(1);
                     }}
-                    className="h-8 rounded-xl border border-indigo-200 bg-white px-2.5 text-xs font-bold text-slate-700 focus:border-amber-500 focus:outline-none"
+                    className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 focus:border-cyan-500 focus:outline-none"
                   >
-                    <option value="ALL">🏪 Bütün Mağazalar ({resultStores.length})</option>
+                    <option value="ALL">Bütün Mağazalar ({resultStores.length})</option>
                     {resultStores.map((st) => (
                       <option key={st} value={st}>
                         Mağaza {st}
@@ -629,28 +865,43 @@ export default function OrderPage() {
                     ))}
                   </select>
                 )}
-                {(resultSearch || resultStoreFilter !== 'ALL') && (
+                <select
+                  value={riskQuickFilter}
+                  onChange={(e) => {
+                    setRiskQuickFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 focus:border-cyan-500 focus:outline-none"
+                >
+                  <option value="ALL">Bütün Risklər</option>
+                  <option value="KRİTİK">KRİTİK</option>
+                  <option value="RİSKLİ">RİSKLİ</option>
+                  <option value="NORMAL">NORMAL</option>
+                  <option value="OVER-STOK">OVER-STOK</option>
+                </select>
+                {(resultSearch || resultStoreFilter !== 'ALL' || riskQuickFilter !== 'ALL' || Object.keys(colFilters).length > 0) && (
                   <button
                     onClick={() => {
                       setResultSearch('');
                       setResultStoreFilter('ALL');
+                      setRiskQuickFilter('ALL');
+                      setColFilters({});
                       setPage(1);
                     }}
-                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 cursor-pointer"
                   >
                     <X className="h-3 w-3" /> Təmizlə
                   </button>
                 )}
               </>
             )}
-            <span>Səhifədə:</span>
             <select
               value={pageSize}
               onChange={(e) => {
                 setPageSize(Number(e.target.value));
                 setPage(1);
               }}
-              className="rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-bold text-indigo-700"
+              className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700"
             >
               <option value={50}>50</option>
               <option value={100}>100</option>
@@ -661,25 +912,30 @@ export default function OrderPage() {
 
         <div className="overflow-x-auto max-h-[calc(100vh-340px)] overflow-y-auto">
           <table className="w-full text-left border-collapse">
-            <thead className="sticky top-0 z-10 bg-gradient-to-r from-amber-50 via-orange-50/80 to-rose-50/70 shadow-[0_1px_0_0_#FDE68A]">
-              <tr className="text-[11px] font-extrabold tracking-wide text-slate-800 whitespace-nowrap">
+            <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200">
+              <tr className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">
                 {[
-                  { key: 'storeCode', label: 'IS YERI NO', cls: 'text-center' },
-                  { key: 'itemCode', label: 'URUN KODU', cls: '' },
-                  { key: 'itemName', label: 'URUN AD', cls: '' },
-                  { key: 'supplierName', label: 'SATICI ADI', cls: '' },
-                  { key: 'boxSize', label: 'QUTU ICI', cls: 'text-right' },
-                  { key: 'stockQty', label: 'Stok', cls: 'text-right' },
-                  { key: 'openOrder5dQty', label: '5 Gün Açıq', cls: 'text-right' },
-                  { key: 'sales1yQty', label: '1 İllik Satış', cls: 'text-right' },
-                  { key: 'dailySales', label: 'Günlük Satış', cls: 'text-right' },
-                  { key: 'stockDays', label: 'Stok Günü', cls: 'text-right' },
-                  { key: 'purchasePrice', label: 'ALIS QIYMETI', cls: 'text-right' },
-                  { key: 'orderBoxes', label: '📦 Sifariş (Qutu)', cls: 'text-center bg-violet-100/70 text-violet-900' },
-                  { key: 'orderQty', label: '🔢 Miqdar', cls: 'text-right bg-cyan-100/70 text-cyan-900' },
-                  { key: 'orderAmount', label: '💰 Məbləğ (₼)', cls: 'text-right bg-emerald-100/70 text-emerald-900' }
+                  { key: 'storeCode', label: 'MAĞAZA', cls: 'text-center' },
+                  { key: 'itemCode', label: 'SKU', cls: '' },
+                  { key: 'itemName', label: 'MƏHSUL ADI', cls: '' },
+                  { key: 'abcClass', label: 'ABC', cls: 'text-center' },
+                  { key: 'riskStatus', label: 'RİSK', cls: 'text-center' },
+                  { key: 'boxSize', label: 'QUTU', cls: 'text-right' },
+                  { key: 'stockQty', label: 'STOK', cls: 'text-right' },
+                  { key: 'openOrder5dQty', label: 'AÇIQ 5G', cls: 'text-right' },
+                  { key: 'sales30d', label: '30G SATIŞ', cls: 'text-right' },
+                  { key: 'sales90d', label: '90G SATIŞ', cls: 'text-right' },
+                  { key: 'trendPct', label: 'TREND', cls: 'text-right' },
+                  { key: 'dailySales', label: 'PROQNOZ/G', cls: 'text-right' },
+                  { key: 'safetyStockQty', label: 'SS (TƏHL.)', cls: 'text-right' },
+                  { key: 'stockDays', label: 'CARİ GÜN', cls: 'text-right' },
+                  { key: 'purchasePrice', label: 'ALIŞ (₼)', cls: 'text-right' },
+                  { key: 'orderBoxes', label: 'SİFARİŞ (QUTU)', cls: 'text-center' },
+                  { key: 'orderQty', label: 'MİQDAR', cls: 'text-right' },
+                  { key: 'orderAmount', label: 'MƏBLƏĞ (₼)', cls: 'text-right' },
+                  { key: 'postOrderDays', label: 'SONRA GÜN', cls: 'text-right' }
                 ].map((col) => (
-                  <th key={col.key} className={`px-3 py-3 ${col.cls}`}>
+                  <th key={col.key} className={`px-2.5 py-2.5 border-r border-slate-200/60 last:border-r-0 ${col.cls}`}>
                     <div className={`inline-flex items-center gap-1 ${col.cls.includes('text-right') ? 'justify-end' : col.cls.includes('text-center') ? 'justify-center' : ''}`}>
                       <span>{col.label}</span>
                       <ExcelColumnFilter
@@ -693,91 +949,117 @@ export default function OrderPage() {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-indigo-50 text-[12px] bg-white/90">
+            <tbody className="divide-y divide-slate-100 text-[12px] bg-white">
               {items.length === 0 ? (
                 <tr>
-                  <td colSpan={14} className="px-6 py-14 text-center text-slate-500 font-medium">
+                  <td colSpan={19} className="px-6 py-14 text-center text-slate-500 font-medium">
                     <div className="inline-flex items-center gap-2">
-                      <Sparkles className="h-4 w-4 text-amber-500" />
-                      Yuxarıya məhsul kodlarını yapışdırın (və ya mağaza seçin), rejimi seçib <b>🚀 Sifarişi Hesabla</b> düyməsinə klikləyin.
+                      <Sparkles className="h-4 w-4 text-cyan-400" />
+                      Məhsul kodlarını yapışdırın (və ya mağaza seçin), forecast parametrlərini seçib <b>Forecast Sifarişi Hesabla</b> düyməsinə klikləyin.
                     </div>
                   </td>
                 </tr>
               ) : (
-                visibleItems.map((r, idx) => {
-                  const realIdx = pageStart + idx;
-                  return (
-                    <tr
-                      key={`${r.storeCode}-${r.itemCode}-${realIdx}`}
-                      className="hover:bg-amber-50/40 transition-colors"
-                    >
-                      <td className="px-3 py-2 text-center whitespace-nowrap">
-                        <span className="font-mono-num font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100">
-                          {r.storeCode}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2 whitespace-nowrap font-mono-num font-bold text-cyan-800">
-                        {r.itemCode}
-                      </td>
-                      <td className="px-3 py-2 max-w-[220px]">
-                        <div className="font-semibold text-slate-900 truncate" title={r.itemName}>
-                          {r.itemName}
-                        </div>
-                      </td>
-                      <td className="px-3 py-2 max-w-[170px]">
-                        <div className="text-slate-600 truncate" title={r.supplierName}>
-                          {r.supplierName}
-                        </div>
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono-num text-slate-700">
-                        {formatNumber(r.boxSize || r.boxQty || 1, 0)}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono-num font-semibold text-slate-700">
-                        {formatNumber(r.stockQty, 1)}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono-num text-amber-700 font-semibold">
-                        {formatNumber(r.openOrder5dQty, 1)}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono-num text-fuchsia-700 font-semibold">
-                        {formatNumber(r.sales1yQty, 0)}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono-num text-slate-600">
-                        {formatNumber(r.dailySales, 2)}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono-num">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                            r.stockDays < 10
-                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                              : r.stockDays < 25
-                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                              : 'text-slate-600'
-                          }`}
-                        >
-                          {r.stockDays >= 999 ? '∞' : `${r.stockDays} g`}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono-num font-bold text-cyan-700">
-                        {formatNumber(r.purchasePrice, 2)} ₼
-                      </td>
-                      <td className="px-3 py-2 text-center bg-violet-50/50">
-                        <input
-                          type="number"
-                          min={0}
-                          value={r.orderBoxes}
-                          onChange={(e) => handleRowBoxChange(r.storeCode, r.itemCode, e.target.value)}
-                          className="w-16 h-7 rounded-lg border border-violet-300 bg-white px-2 text-center font-mono-num text-xs font-extrabold text-violet-800 focus:border-fuchsia-500 focus:outline-none"
-                        />
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono-num font-extrabold text-cyan-800 bg-cyan-50/40 whitespace-nowrap">
-                        {formatNumber(r.orderQty, 0)}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono-num font-extrabold text-emerald-700 bg-emerald-50/40 whitespace-nowrap">
-                        {formatCurrency(r.orderAmount, 2)}
-                      </td>
-                    </tr>
-                  );
-                })
+                visibleItems.map((r, idx) => (
+                  <tr
+                    key={`${r.storeCode}-${r.itemCode}-${pageStart + idx}`}
+                    className="hover:bg-blue-50/50 transition-colors"
+                  >
+                    <td className="px-2.5 py-1.5 text-center whitespace-nowrap">
+                      <span className="font-mono-num font-bold text-sky-600 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                        {r.storeCode}
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-1.5 whitespace-nowrap font-mono-num font-bold text-slate-900">
+                      {r.itemCode}
+                    </td>
+                    <td className="px-2.5 py-1.5 max-w-[210px]">
+                      <div className="font-medium text-slate-900 truncate" title={`${r.itemName} | ${r.supplierName}`}>
+                        {r.itemName}
+                      </div>
+                    </td>
+                    <td className="px-2.5 py-1.5 text-center">
+                      <AbcBadge cls={r.abcClass} />
+                    </td>
+                    <td className="px-2.5 py-1.5 text-center whitespace-nowrap">
+                      <RiskBadge status={r.riskStatus} />
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num text-slate-500">
+                      {formatNumber(r.boxSize || r.boxQty || 1, 0)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num font-semibold text-slate-700">
+                      {formatNumber(r.stockQty, 1)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num text-amber-500 font-semibold">
+                      {formatNumber(r.openOrder5dQty, 1)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num font-semibold text-sky-400">
+                      {formatNumber(r.sales30d, 0)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num text-slate-500">
+                      {formatNumber(r.sales90d, 0)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center gap-0.5 text-[11px] font-bold ${
+                          r.trendPct > 5
+                            ? 'text-emerald-500'
+                            : r.trendPct < -5
+                            ? 'text-rose-500'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {r.trendPct > 5 ? <TrendingUp className="h-3 w-3" /> : r.trendPct < -5 ? <TrendingDown className="h-3 w-3" /> : null}
+                        {r.trendPct > 0 ? `+${r.trendPct}%` : `${r.trendPct}%`}
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num font-bold text-cyan-500">
+                      {formatNumber(r.dailySales, 2)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num text-violet-400">
+                      {formatNumber(r.safetyStockQty, 1)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num whitespace-nowrap">
+                      <span
+                        className={`font-bold ${
+                          r.stockDays <= leadTimeDays
+                            ? 'text-rose-500'
+                            : r.stockDays < targetDays * 0.5
+                            ? 'text-amber-500'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        {r.stockDays >= 999 ? '∞' : `${r.stockDays}g`}
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num text-slate-600 whitespace-nowrap">
+                      {formatNumber(r.purchasePrice, 2)} ₼
+                    </td>
+                    <td className="px-2.5 py-1.5 text-center">
+                      <input
+                        type="number"
+                        min={0}
+                        value={r.orderBoxes}
+                        onChange={(e) => handleRowBoxChange(r.storeCode, r.itemCode, e.target.value)}
+                        title={r.depotCapped ? 'Depo stokuna görə məhdudlaşdırılıb' : 'Qutu sayını manual dəyişin'}
+                        className={`w-16 h-7 rounded-md border px-2 text-center font-mono-num text-xs font-extrabold focus:border-cyan-500 focus:outline-none ${
+                          r.depotCapped
+                            ? 'border-amber-500 text-amber-500'
+                            : 'border-indigo-400/60 text-sky-400'
+                        }`}
+                      />
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num font-bold text-cyan-400 whitespace-nowrap">
+                      {formatNumber(r.orderQty, 0)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num font-extrabold text-emerald-500 whitespace-nowrap">
+                      {formatCurrency(r.orderAmount, 2)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num font-bold text-indigo-400 whitespace-nowrap">
+                      {r.postOrderDays >= 999 ? '∞' : `${r.postOrderDays}g`}
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
@@ -785,9 +1067,9 @@ export default function OrderPage() {
 
         {/* Pagination */}
         {filteredItems.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t border-indigo-100 bg-gradient-to-r from-slate-50 via-amber-50/40 to-orange-50/40 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 border-t border-slate-200 bg-slate-50 text-xs text-slate-600">
             <div>
-              Cəmi <span className="font-mono-num font-extrabold text-amber-700">{formatNumber(filteredItems.length)}</span>{' '}
+              Cəmi <span className="font-mono-num font-bold text-sky-500">{formatNumber(filteredItems.length)}</span>{' '}
               sətirdən{' '}
               <span className="font-mono-num font-bold text-slate-800">
                 {pageStart + 1}–{Math.min(pageStart + pageSize, filteredItems.length)}
@@ -798,17 +1080,17 @@ export default function OrderPage() {
               <button
                 disabled={page <= 1}
                 onClick={() => setPage(page - 1)}
-                className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 font-bold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
               >
                 <ChevronLeft className="h-3.5 w-3.5" /> Əvvəlki
               </button>
-              <span className="font-mono-num font-extrabold px-2.5 py-1 rounded-lg bg-white border border-indigo-100 text-indigo-700">
+              <span className="font-mono-num font-bold px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-700">
                 {page} / {totalPages}
               </span>
               <button
                 disabled={page >= totalPages}
                 onClick={() => setPage(page + 1)}
-                className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 font-bold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
               >
                 Növbəti <ChevronRight className="h-3.5 w-3.5" />
               </button>
