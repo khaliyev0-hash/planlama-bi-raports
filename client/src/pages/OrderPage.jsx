@@ -18,7 +18,9 @@ import {
   Wallet,
   Clock,
   Store,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Eye,
+  BarChart3
 } from 'lucide-react';
 import { formatNumber, formatCurrency } from '../utils/formatters';
 import ExcelColumnFilter from '../components/ExcelColumnFilter';
@@ -45,7 +47,9 @@ const MODE_TABS = [
 ];
 
 const FORECAST_MODELS = [
+  { id: 'auto_ai', label: 'Auto-AI (Ən Dəqiq · Hibrid + Croston)' },
   { id: 'weighted', label: 'Çəkili (50% 30G · 30% 90G · 20% 1İl)' },
+  { id: 'seasonal', label: 'YoY Mövsümilik (Keçən İl Eyni Dövr)' },
   { id: 'trend', label: 'Trend + Mövsümilik' },
   { id: 'recent30', label: 'Son 30 Gün Sürəti' },
   { id: 'annual', label: '1 İllik Sabit Orta' }
@@ -93,13 +97,18 @@ export default function OrderPage() {
   const [mode, setMode] = useState('auto'); // auto | budget | boxes
 
   // Enterprise Forecast Parameters
-  const [forecastModel, setForecastModel] = useState('weighted');
+  const [forecastModel, setForecastModel] = useState('auto_ai');
   const [targetDays, setTargetDays] = useState(21);
   const [leadTimeDays, setLeadTimeDays] = useState(4);
   const [serviceLevel, setServiceLevel] = useState(95);
   const [promoLiftPct, setPromoLiftPct] = useState(0);
   const [roundingRule, setRoundingRule] = useState('round');
+  const [cleanOutliers, setCleanOutliers] = useState(true);
+  const [useSeasonality, setUseSeasonality] = useState(true);
+  const [compensateStockout, setCompensateStockout] = useState(true);
+  const [maxCoverageDays, setMaxCoverageDays] = useState(0);
   const [respectDepotStock, setRespectDepotStock] = useState(false);
+  const [selectedRow, setSelectedRow] = useState(null);
 
   const [targetBudgetAzn, setTargetBudgetAzn] = useState(50000);
   const [fixedBoxes, setFixedBoxes] = useState(1);
@@ -151,6 +160,10 @@ export default function OrderPage() {
         serviceLevel,
         promoLiftPct,
         roundingRule,
+        cleanOutliers,
+        useSeasonality,
+        compensateStockout,
+        maxCoverageDays,
         respectDepotStock,
         targetBudgetAzn,
         fixedBoxes,
@@ -172,13 +185,16 @@ export default function OrderPage() {
         mode: data.mode,
         forecastModel: data.forecastModel,
         targetBudgetAzn: data.targetBudgetAzn,
+        avgAccuracyPct: data.summary?.avgAccuracyPct || 0,
+        outlierCleanedCount: data.summary?.outlierCleanedCount || 0,
+        stockoutCompensatedCount: data.summary?.stockoutCompensatedCount || 0,
         durationMs: data.durationMs
       });
       setRiskQuickFilter('ALL');
       setColFilters({});
       setPage(1);
       setToast(
-        `Forecast sifariş planı ${(data.durationMs / 1000).toFixed(1)} san-də hesablandı: ${formatNumber(data.summary.totalBoxes)} qutu · ${formatCurrency(data.summary.totalAmount, 2)} · ${data.summary.criticalCount} kritik sətir`
+        `AI Forecast (${(data.durationMs / 1000).toFixed(1)}s): ${formatNumber(data.summary.totalBoxes)} qutu · ${formatCurrency(data.summary.totalAmount, 2)} · Dəqiqlik ~${data.summary.avgAccuracyPct}% · ${data.summary.outlierCleanedCount} outlier təmizləndi`
       );
     } catch (err) {
       setError(err.message);
@@ -681,15 +697,60 @@ export default function OrderPage() {
                   Satışı Olanlar
                 </label>
 
-                <label className="inline-flex items-center gap-1.5 cursor-pointer text-cyan-600 font-semibold">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-cyan-500 font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={cleanOutliers}
+                    onChange={(e) => setCleanOutliers(e.target.checked)}
+                    className="rounded border-cyan-400 text-cyan-600"
+                  />
+                  Outlier Təmizlə
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-indigo-400 font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={useSeasonality}
+                    onChange={(e) => setUseSeasonality(e.target.checked)}
+                    className="rounded border-indigo-400 text-indigo-600"
+                  />
+                  YoY Mövsümilik
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-emerald-500 font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={compensateStockout}
+                    onChange={(e) => setCompensateStockout(e.target.checked)}
+                    className="rounded border-emerald-400 text-emerald-600"
+                  />
+                  Stokout Kompensasiya
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-amber-500 font-semibold">
                   <input
                     type="checkbox"
                     checked={respectDepotStock}
                     onChange={(e) => setRespectDepotStock(e.target.checked)}
-                    className="rounded border-cyan-400 text-cyan-600"
+                    className="rounded border-amber-400 text-amber-600"
                   />
-                  Depo Stoku Limiti (Tip 40)
+                  Depo Limiti (40)
                 </label>
+
+                <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                  Maks. Gün:
+                  <select
+                    value={maxCoverageDays}
+                    onChange={(e) => setMaxCoverageDays(Number(e.target.value))}
+                    className="h-6 rounded border border-slate-200 bg-white px-1.5 text-[11px] font-bold text-slate-700"
+                  >
+                    <option value={0}>Limitsiz</option>
+                    <option value={30}>30g</option>
+                    <option value={45}>45g</option>
+                    <option value={60}>60g</option>
+                    <option value={90}>90g</option>
+                  </select>
+                </span>
               </div>
 
               <button
@@ -925,8 +986,10 @@ export default function OrderPage() {
                   { key: 'openOrder5dQty', label: 'AÇIQ 5G', cls: 'text-right' },
                   { key: 'sales30d', label: '30G SATIŞ', cls: 'text-right' },
                   { key: 'sales90d', label: '90G SATIŞ', cls: 'text-right' },
+                  { key: 'seasonalIndex', label: 'MÖVSÜM', cls: 'text-right' },
                   { key: 'trendPct', label: 'TREND', cls: 'text-right' },
                   { key: 'dailySales', label: 'PROQNOZ/G', cls: 'text-right' },
+                  { key: 'accuracyPct', label: 'DƏQİQLİK', cls: 'text-center' },
                   { key: 'safetyStockQty', label: 'SS (TƏHL.)', cls: 'text-right' },
                   { key: 'stockDays', label: 'CARİ GÜN', cls: 'text-right' },
                   { key: 'purchasePrice', label: 'ALIŞ (₼)', cls: 'text-right' },
@@ -947,12 +1010,13 @@ export default function OrderPage() {
                     </div>
                   </th>
                 ))}
+                <th className="px-2 py-2.5 text-center w-8" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-[12px] bg-white">
               {items.length === 0 ? (
                 <tr>
-                  <td colSpan={19} className="px-6 py-14 text-center text-slate-500 font-medium">
+                  <td colSpan={22} className="px-6 py-14 text-center text-slate-500 font-medium">
                     <div className="inline-flex items-center gap-2">
                       <Sparkles className="h-4 w-4 text-cyan-400" />
                       Məhsul kodlarını yapışdırın (və ya mağaza seçin), forecast parametrlərini seçib <b>Forecast Sifarişi Hesabla</b> düyməsinə klikləyin.
@@ -1001,6 +1065,20 @@ export default function OrderPage() {
                     </td>
                     <td className="px-2.5 py-1.5 text-right font-mono-num whitespace-nowrap">
                       <span
+                        className={`text-[11px] font-bold ${
+                          r.seasonalIndex > 1.08
+                            ? 'text-amber-400'
+                            : r.seasonalIndex < 0.92
+                            ? 'text-sky-400'
+                            : 'text-slate-500'
+                        }`}
+                        title={`Keçən il eyni dövr: ${formatNumber(r.samePeriodLY || 0, 0)} ədəd`}
+                      >
+                        {Number(r.seasonalIndex || 1).toFixed(2)}×
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-num whitespace-nowrap">
+                      <span
                         className={`inline-flex items-center gap-0.5 text-[11px] font-bold ${
                           r.trendPct > 5
                             ? 'text-emerald-500'
@@ -1015,6 +1093,23 @@ export default function OrderPage() {
                     </td>
                     <td className="px-2.5 py-1.5 text-right font-mono-num font-bold text-cyan-500">
                       {formatNumber(r.dailySales, 2)}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-center font-mono-num whitespace-nowrap">
+                      {r.accuracyPct > 0 ? (
+                        <span
+                          className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                            r.accuracyPct >= 80
+                              ? 'bg-emerald-500/15 text-emerald-400'
+                              : r.accuracyPct >= 65
+                              ? 'bg-amber-500/15 text-amber-400'
+                              : 'bg-rose-500/15 text-rose-400'
+                          }`}
+                        >
+                          {r.accuracyPct}%
+                        </span>
+                      ) : (
+                        <span className="text-slate-500">—</span>
+                      )}
                     </td>
                     <td className="px-2.5 py-1.5 text-right font-mono-num text-violet-400">
                       {formatNumber(r.safetyStockQty, 1)}
@@ -1058,6 +1153,16 @@ export default function OrderPage() {
                     <td className="px-2.5 py-1.5 text-right font-mono-num font-bold text-indigo-400 whitespace-nowrap">
                       {r.postOrderDays >= 999 ? '∞' : `${r.postOrderDays}g`}
                     </td>
+                    <td className="px-2 py-1.5 text-center">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRow(r)}
+                        title="12 Aylıq Satış Qrafiki & Forecast Formula Detalı"
+                        className="rounded p-1 text-slate-400 hover:bg-blue-500/15 hover:text-cyan-400 cursor-pointer"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -1098,6 +1203,134 @@ export default function OrderPage() {
           </div>
         )}
       </div>
+
+      {/* Forecast Formula & 12-Month Sales History Drawer */}
+      {selectedRow && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-slate-950/55 backdrop-blur-xs"
+          onClick={() => setSelectedRow(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white border-l border-slate-200 h-full overflow-y-auto p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <AbcBadge cls={selectedRow.abcClass} />
+                  <RiskBadge status={selectedRow.riskStatus} />
+                  <span className="rounded bg-blue-500/15 border border-blue-500/30 px-1.5 py-0.5 text-[10px] font-bold text-sky-400">
+                    {selectedRow.modelUsed}
+                  </span>
+                  <span className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                    {selectedRow.demandPattern}
+                  </span>
+                </div>
+                <h4 className="text-sm font-extrabold text-slate-900 mt-1.5 leading-snug">
+                  {selectedRow.itemName}
+                </h4>
+                <p className="font-mono-num text-[11px] text-slate-500 mt-0.5">
+                  Mağaza {selectedRow.storeCode} · SKU: {selectedRow.itemCode} · {selectedRow.supplierName}
+                </p>
+              </div>
+              <button
+                onClick={() => setSelectedRow(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Smart Adjustments Applied Badges */}
+            {(selectedRow.outlierCleaned || selectedRow.stockoutCompensated || selectedRow.depotCapped) && (
+              <div className="flex flex-wrap gap-1.5">
+                {selectedRow.outlierCleaned && (
+                  <span className="rounded-md bg-cyan-500/15 border border-cyan-500/35 px-2 py-1 text-[10.5px] font-bold text-cyan-400">
+                    Outlier Sıçrayış Təmizləndi
+                  </span>
+                )}
+                {selectedRow.stockoutCompensated && (
+                  <span className="rounded-md bg-emerald-500/15 border border-emerald-500/35 px-2 py-1 text-[10.5px] font-bold text-emerald-400">
+                    Stokout Günləri Kompensasiya Edildi
+                  </span>
+                )}
+                {selectedRow.depotCapped && (
+                  <span className="rounded-md bg-amber-500/15 border border-amber-500/35 px-2 py-1 text-[10.5px] font-bold text-amber-400">
+                    Depo Stokuna Görə Limitləndi
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* 12-Month Sales History Bar Chart */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+              <div className="flex items-center justify-between mb-2.5">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+                  <BarChart3 className="h-3.5 w-3.5 text-cyan-400" />
+                  12 Aylıq Satış Tarixçəsi (Ədəd)
+                </span>
+                <span className="font-mono-num text-[10.5px] font-bold text-emerald-500">
+                  Dəqiqlik: {selectedRow.accuracyPct}%
+                </span>
+              </div>
+              {(() => {
+                const hist = selectedRow.monthlyHistory || [];
+                const maxQ = Math.max(1, ...hist.map((m) => m.qty || 0));
+                return (
+                  <div className="flex items-end justify-between gap-1 h-28 pt-2">
+                    {hist.map((m, idx) => {
+                      const pct = Math.max(4, Math.round(((m.qty || 0) / maxQ) * 100));
+                      const isRecent = idx >= hist.length - 2;
+                      return (
+                        <div key={m.month} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
+                          <span className="font-mono-num text-[8.5px] text-slate-400">
+                            {m.qty > 0 ? Math.round(m.qty) : ''}
+                          </span>
+                          <div
+                            className={`w-full rounded-t-sm ${
+                              isRecent
+                                ? 'bg-gradient-to-t from-blue-600 to-cyan-400'
+                                : 'bg-indigo-500/45'
+                            }`}
+                            style={{ height: `${pct}%` }}
+                            title={`${m.month}: ${formatNumber(m.qty, 1)} ədəd`}
+                          />
+                          <span className="font-mono-num text-[8.5px] text-slate-500">{m.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+
+            {/* Step-by-Step Exact Forecast Formula Breakdown */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2 text-xs">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-cyan-500">
+                Addım-addım Sifariş Düsturu
+              </div>
+              {[
+                ['Son 30 Gün / 90 Gün / 1 İl Satış', `${formatNumber(selectedRow.sales30d, 1)} / ${formatNumber(selectedRow.sales90d, 1)} / ${formatNumber(selectedRow.sales1yQty, 0)}`],
+                ['Keçən İl Eyni Dövr (YoY)', `${formatNumber(selectedRow.samePeriodLY || 0, 1)} ədəd (${Number(selectedRow.seasonalIndex || 1).toFixed(2)}×)`],
+                ['Satış Aktivliyi (30G / 90G)', `${selectedRow.sellingDays30} gün / ${selectedRow.sellingDays90} gün`],
+                ['Gündəlik Proqnoz (Forecast)', `${formatNumber(selectedRow.dailySales, 2)} ədəd/gün`],
+                ['Təhlükəsizlik Stoku (SS)', `${formatNumber(selectedRow.safetyStockQty, 1)} ədəd (SL ${serviceLevel}%)`],
+                ['Yenidən Sifariş Nöqtəsi (ROP)', `${formatNumber(selectedRow.ropQty, 1)} ədəd (LT ${leadTimeDays}g)`],
+                ['Hədəf Stok (OUTL)', `${formatNumber(selectedRow.targetStockQty, 1)} ədəd (${targetDays}g + ${leadTimeDays}g + SS)`],
+                ['Mövcud Effektiv Stok', `${formatNumber(selectedRow.effectiveStock, 1)} ədəd (Stok ${selectedRow.stockQty} + Açıq ${selectedRow.openOrder5dQty})`],
+                ['Net Sifariş Ehtiyacı', `${formatNumber(Math.max(0, selectedRow.targetStockQty - selectedRow.effectiveStock), 1)} ədəd`],
+                ['Tövsiyə Olunan Sifariş', `${selectedRow.orderBoxes} qutu × ${selectedRow.boxSize} = ${formatNumber(selectedRow.orderQty, 0)} ədəd (${formatCurrency(selectedRow.orderAmount, 2)})`],
+                ['Sifarişdən Sonra Örtük', `${selectedRow.postOrderDays >= 999 ? '∞' : `${selectedRow.postOrderDays} gün`}`]
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-3 py-1 border-b border-slate-200/70 last:border-b-0">
+                  <span className="text-slate-500">{k}</span>
+                  <span className="font-mono-num font-bold text-slate-900 text-right">{v}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
