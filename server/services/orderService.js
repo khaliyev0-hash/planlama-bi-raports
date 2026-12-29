@@ -50,26 +50,100 @@ class OrderService {
   }
 
   /**
-   * Single fast sargable SQL pass over fnc_TS_SALES_REPORT_FOR_PLANNING (last 395 days):
-   * Uses a daily aggregation CTE to accurately extract:
-   *  - 30d, prev30d (31-60d), m3 (61-90d), m4 (91-120d), 90d, 365d sales
-   *  - Same-period-last-year upcoming 30d window (YoY Seasonality: today-365 .. today-335)
-   *  - sellingDays30, sellingDays90 (for Intermittent / Croston-SBA & stockout gap detection)
-   *  - maxDayQty90 & avgSellingDayQty90 (for Winsorized Outlier Spike dampening)
-   *  - lastSaleDate & firstSaleDate (for new-product active-days & stockout gap)
-   *  - Monthly history array (last 12 months) for row detail chart
+   * C1 Fix: Fetches ALL unfulfilled open orders from the last 30 days (not just 5 days!)
+   * directly from vw_TS_ORFLINE_FOR_PLANNING so older in-transit orders are never double-ordered.
+   */
+  async _fetchOpenOrders30dMap(rows, storeCodeFilter) {
+    const map = new Map();
+    if (!rows || rows.length === 0) return map;
+    const distinctItems = Array.from(new Set(rows.map((r) => r.itemCode).filter(Boolean)));
+    if (distinctItems.length === 0) return map;
+
+    const todayStr = openOrdersService.todayStr || new Date().toISOString().slice(0, 10);
+    const d30 = shiftDaysISO(todayStr, -30);
+    const hasStore = storeCodeFilter && storeCodeFilter !== 'ALL';
+    const pool = await getPool();
+
+    try {
+      if (distinctItems.length <= 1600) {
+        const chunkSize = 350;
+        for (let i = 0; i < distinctItems.length; i += chunkSize) {
+          const chunk = distinctItems.slice(i, i + chunkSize);
+          const req = pool.request();
+          req.input('d30', sql.Date, d30);
+          const placeholders = chunk.map((c, idx) => {
+            const p = `osku${idx}`;
+            req.input(p, sql.VarChar(60), c);
+            return `@${p}`;
+          });
+          let storeClause = '';
+          if (hasStore) {
+            req.input('st', sql.VarChar(20), String(storeCodeFilter).trim());
+            storeClause = ' AND CAST([IS YERI] AS VARCHAR(20)) = @st';
+          }
+          const res = await req.query(`
+            SELECT
+              [IS YERI] AS storeCode,
+              [MEHSUL KODU] AS itemCode,
+              SUM(ISNULL([SIFARISQALIQ], 0)) AS openQty
+            FROM vw_TS_ORFLINE_FOR_PLANNING WITH (NOLOCK)
+            WHERE [FIS TARIXI] >= @d30
+              AND LTRIM(RTRIM(LOWER(ISNULL([SIFARIS STATUSU], '')))) = 'aciq'
+              AND [MEHSUL KODU] IN (${placeholders.join(',')})${storeClause}
+            GROUP BY [IS YERI], [MEHSUL KODU]
+            OPTION (RECOMPILE)
+          `);
+          for (const r of res.recordset) {
+            const key = `${normStore(r.storeCode)}||${normItem(r.itemCode)}`;
+            map.set(key, (map.get(key) || 0) + Math.max(0, Number(r.openQty) || 0));
+          }
+        }
+      } else if (hasStore) {
+        const req = pool.request();
+        req.input('d30', sql.Date, d30);
+        req.input('st', sql.VarChar(20), String(storeCodeFilter).trim());
+        const res = await req.query(`
+          SELECT
+            [IS YERI] AS storeCode,
+            [MEHSUL KODU] AS itemCode,
+            SUM(ISNULL([SIFARISQALIQ], 0)) AS openQty
+          FROM vw_TS_ORFLINE_FOR_PLANNING WITH (NOLOCK)
+          WHERE [FIS TARIXI] >= @d30
+            AND LTRIM(RTRIM(LOWER(ISNULL([SIFARIS STATUSU], '')))) = 'aciq'
+            AND CAST([IS YERI] AS VARCHAR(20)) = @st
+          GROUP BY [IS YERI], [MEHSUL KODU]
+          OPTION (RECOMPILE)
+        `);
+        for (const r of res.recordset) {
+          const key = `${normStore(r.storeCode)}||${normItem(r.itemCode)}`;
+          map.set(key, (map.get(key) || 0) + Math.max(0, Number(r.openQty) || 0));
+        }
+      }
+    } catch (err) {
+      console.warn('[OrderForecast] 30d open orders enrichment warning:', err.message);
+    }
+    return map;
+  }
+
+  /**
+   * Single fast sargable SQL pass over fnc_TS_SALES_REPORT_FOR_PLANNING (last 370 days):
+   * - Separates PURE REGULAR (non-promo) sales from HISTORICAL PROMO (INSERT_MIQDARI) sales!
+   * - Applies 3-Sigma Winsorization directly on ALL non-promo daily rows (not just 1 max day!)
+   * - Computes TRUE daily standard deviation (STDEV) on non-zero non-promo daily sales (B1 + C2)
+   * - Extracts true historical Promo Lift per (Store, SKU), plus SKU & Category rollups
+   * - Requires full >=365d history for YoY seasonality window (B2)
    */
   async _fetchMultiHorizonSalesMap(rows, storeCodeFilter, force = false) {
     const map = new Map();
-    if (!rows || rows.length === 0) return map;
+    if (!rows || rows.length === 0) return { map, skuLiftMap: new Map(), familyLiftMap: new Map() };
 
     const distinctItems = Array.from(new Set(rows.map((r) => r.itemCode).filter(Boolean))).sort();
-    if (distinctItems.length === 0) return map;
+    if (distinctItems.length === 0) return { map, skuLiftMap: new Map(), familyLiftMap: new Map() };
 
     const todayStr = openOrdersService.todayStr || new Date().toISOString().slice(0, 10);
     const hasStore = storeCodeFilter && storeCodeFilter !== 'ALL';
     const cacheKey = JSON.stringify({
-      v: 2,
+      v: 3,
       todayStr,
       store: hasStore ? String(storeCodeFilter) : 'ALL',
       skus: distinctItems.length <= 1600 ? distinctItems : [`COUNT_${distinctItems.length}`]
@@ -79,14 +153,14 @@ class OrderService {
       return this.horizonCache.get(cacheKey);
     }
 
+    const d370 = shiftDaysISO(todayStr, -370);
     const d365 = shiftDaysISO(todayStr, -365);
-    const dLyEnd = shiftDaysISO(todayStr, -335); // Upcoming 30 days shifted back 1 year (YoY seasonality!)
+    const dLyEnd = shiftDaysISO(todayStr, -335); // Upcoming 30d window shifted back 1 year
     const d120 = shiftDaysISO(todayStr, -120);
     const d90 = shiftDaysISO(todayStr, -90);
     const d60 = shiftDaysISO(todayStr, -60);
     const d30 = shiftDaysISO(todayStr, -30);
 
-    // Build 12 month keys for monthly history chart
     const [ty, tm] = todayStr.split('-').map(Number);
     const monthKeys = [];
     for (let i = 11; i >= 0; i--) {
@@ -97,8 +171,9 @@ class OrderService {
     const pool = await getPool();
 
     const bindDates = (req) => {
-      req.input('d365', sql.VarChar(10), d365);
+      req.input('d370', sql.VarChar(10), d370);
       req.input('today', sql.VarChar(10), todayStr);
+      req.input('d365', sql.Date, d365);
       req.input('dLyEnd', sql.Date, dLyEnd);
       req.input('d30', sql.Date, d30);
       req.input('d60', sql.Date, d60);
@@ -106,34 +181,90 @@ class OrderService {
       req.input('d120', sql.Date, d120);
     };
 
+    // Separates Regular (non-promo) vs Promo (INSERT_MIQDARI) daily sales
+    // and computes 3-sigma Winsorized regular totals + true daily STDEV directly in SQL!
     const buildQuery = (whereClause) => `
-      WITH DailySales AS (
+      WITH DailyRaw AS (
         SELECT
           [MAGAZA] AS storeCode,
           [MEHSUL_KODU] AS itemCode,
+          MAX([FAMILY NAME]) AS familyName,
           CAST([TARIX] AS DATE) AS saleDate,
-          SUM(ISNULL([MIQDARI], 0)) AS dayQty
-        FROM fnc_TS_SALES_REPORT_FOR_PLANNING(@d365, @today)
+          SUM(ISNULL([MIQDARI], 0)) AS totalQty,
+          SUM(ISNULL([INSERT_MIQDARI], 0)) AS promoQty,
+          CASE
+            WHEN SUM(ISNULL([INSERT_MIQDARI], 0)) > 0
+            THEN CASE WHEN SUM(ISNULL([MIQDARI], 0)) - SUM(ISNULL([INSERT_MIQDARI], 0)) > 0
+                      THEN SUM(ISNULL([MIQDARI], 0)) - SUM(ISNULL([INSERT_MIQDARI], 0))
+                      ELSE 0 END
+            ELSE SUM(ISNULL([MIQDARI], 0))
+          END AS regQty
+        FROM fnc_TS_SALES_REPORT_FOR_PLANNING(@d370, @today)
         WHERE ${whereClause}
         GROUP BY [MAGAZA], [MEHSUL_KODU], CAST([TARIX] AS DATE)
+      ),
+      DailyStats AS (
+        SELECT
+          storeCode,
+          itemCode,
+          AVG(CASE WHEN saleDate >= @d90 AND regQty > 0 THEN CAST(regQty AS FLOAT) END) AS avgRegDay90,
+          STDEV(CASE WHEN saleDate >= @d90 AND regQty > 0 THEN CAST(regQty AS FLOAT) END) AS stdRegDay90
+        FROM DailyRaw
+        GROUP BY storeCode, itemCode
+      ),
+      DailyClean AS (
+        SELECT
+          d.*,
+          ISNULL(s.avgRegDay90, 0) AS avgRegDay90,
+          ISNULL(s.stdRegDay90, 0) AS stdRegDay90,
+          CASE
+            WHEN d.regQty > 0 AND ISNULL(s.avgRegDay90, 0) > 0
+                 AND d.regQty > (ISNULL(s.avgRegDay90, 0) + 3.0 * ISNULL(s.stdRegDay90, ISNULL(s.avgRegDay90, 0) * 0.5))
+                 AND d.regQty > ISNULL(s.avgRegDay90, 0) * 3.0
+            THEN (ISNULL(s.avgRegDay90, 0) + 2.5 * ISNULL(s.stdRegDay90, ISNULL(s.avgRegDay90, 0) * 0.5))
+            ELSE d.regQty
+          END AS cleanRegQty,
+          CASE
+            WHEN d.regQty > 0 AND ISNULL(s.avgRegDay90, 0) > 0
+                 AND d.regQty > (ISNULL(s.avgRegDay90, 0) + 3.0 * ISNULL(s.stdRegDay90, ISNULL(s.avgRegDay90, 0) * 0.5))
+                 AND d.regQty > ISNULL(s.avgRegDay90, 0) * 3.0
+            THEN 1 ELSE 0
+          END AS isOutlierDay
+        FROM DailyRaw d
+        LEFT JOIN DailyStats s ON s.storeCode = d.storeCode AND s.itemCode = d.itemCode
       )
       SELECT
         storeCode,
         itemCode,
-        SUM(CASE WHEN saleDate >= @d30 THEN dayQty ELSE 0 END) AS s30,
-        SUM(CASE WHEN saleDate >= @d60 AND saleDate < @d30 THEN dayQty ELSE 0 END) AS sPrev30,
-        SUM(CASE WHEN saleDate >= @d90 AND saleDate < @d60 THEN dayQty ELSE 0 END) AS sM3,
-        SUM(CASE WHEN saleDate >= @d120 AND saleDate < @d90 THEN dayQty ELSE 0 END) AS sM4,
-        SUM(CASE WHEN saleDate >= @d90 THEN dayQty ELSE 0 END) AS s90,
-        SUM(dayQty) AS s365,
-        SUM(CASE WHEN saleDate >= @d365 AND saleDate <= @dLyEnd THEN dayQty ELSE 0 END) AS sSamePeriodLY,
-        SUM(CASE WHEN saleDate >= @d30 AND dayQty > 0 THEN 1 ELSE 0 END) AS sellingDays30,
-        SUM(CASE WHEN saleDate >= @d90 AND dayQty > 0 THEN 1 ELSE 0 END) AS sellingDays90,
-        MAX(CASE WHEN saleDate >= @d90 THEN dayQty ELSE 0 END) AS maxDayQty90,
-        MAX(CASE WHEN saleDate >= @d30 THEN dayQty ELSE 0 END) AS maxDayQty30,
-        MIN(CASE WHEN dayQty > 0 THEN saleDate ELSE NULL END) AS firstSaleDate,
-        MAX(CASE WHEN dayQty > 0 THEN saleDate ELSE NULL END) AS lastSaleDate
-      FROM DailySales
+        MAX(familyName) AS familyName,
+        -- Raw total sales (for display)
+        SUM(CASE WHEN saleDate >= @d30 THEN totalQty ELSE 0 END) AS s30,
+        SUM(CASE WHEN saleDate >= @d90 THEN totalQty ELSE 0 END) AS s90,
+        SUM(CASE WHEN saleDate >= @d365 THEN totalQty ELSE 0 END) AS s365,
+        -- Clean Non-Promo (Regular) sales by period
+        SUM(CASE WHEN saleDate >= @d30 THEN cleanRegQty ELSE 0 END) AS reg30,
+        SUM(CASE WHEN saleDate >= @d60 AND saleDate < @d30 THEN cleanRegQty ELSE 0 END) AS regPrev30,
+        SUM(CASE WHEN saleDate >= @d90 AND saleDate < @d60 THEN cleanRegQty ELSE 0 END) AS regM3,
+        SUM(CASE WHEN saleDate >= @d120 AND saleDate < @d90 THEN cleanRegQty ELSE 0 END) AS regM4,
+        SUM(CASE WHEN saleDate >= @d90 THEN cleanRegQty ELSE 0 END) AS reg90,
+        SUM(CASE WHEN saleDate >= @d365 THEN cleanRegQty ELSE 0 END) AS reg365,
+        -- Regular days count (excluding promo days from regular denominator!)
+        SUM(CASE WHEN saleDate >= @d30 AND promoQty > 0 THEN 1 ELSE 0 END) AS promoDays30,
+        SUM(CASE WHEN saleDate >= @d90 AND promoQty > 0 THEN 1 ELSE 0 END) AS promoDays90,
+        SUM(CASE WHEN saleDate >= @d365 AND promoQty > 0 THEN 1 ELSE 0 END) AS promoDays365,
+        SUM(CASE WHEN saleDate >= @d365 AND promoQty > 0 THEN promoQty ELSE 0 END) AS promoQty365,
+        SUM(CASE WHEN saleDate >= @d30 AND regQty > 0 THEN 1 ELSE 0 END) AS regSellingDays30,
+        SUM(CASE WHEN saleDate >= @d90 AND regQty > 0 THEN 1 ELSE 0 END) AS regSellingDays90,
+        -- YoY Same-period-last-year (regular non-promo to avoid past promo distortion!)
+        SUM(CASE WHEN saleDate >= @d365 AND saleDate <= @dLyEnd THEN cleanRegQty ELSE 0 END) AS regSamePeriodLY,
+        SUM(CASE WHEN saleDate >= @d365 AND saleDate <= @dLyEnd THEN totalQty ELSE 0 END) AS totalSamePeriodLY,
+        -- True daily stats (B1 & C2)
+        MAX(avgRegDay90) AS avgRegDay90,
+        MAX(stdRegDay90) AS stdRegDay90,
+        SUM(CASE WHEN saleDate >= @d90 THEN isOutlierDay ELSE 0 END) AS outlierDays90,
+        MIN(CASE WHEN totalQty > 0 THEN saleDate ELSE NULL END) AS firstSaleDate,
+        MAX(CASE WHEN totalQty > 0 THEN saleDate ELSE NULL END) AS lastSaleDate
+      FROM DailyClean
       GROUP BY storeCode, itemCode
       OPTION (RECOMPILE)
     `;
@@ -144,7 +275,8 @@ class OrderService {
         [MEHSUL_KODU] AS itemCode,
         YEAR([TARIX]) AS yr,
         MONTH([TARIX]) AS mo,
-        SUM(ISNULL([MIQDARI], 0)) AS qty
+        SUM(ISNULL([MIQDARI], 0)) AS qty,
+        SUM(ISNULL([INSERT_MIQDARI], 0)) AS promoQty
       FROM fnc_TS_SALES_REPORT_FOR_PLANNING(@d365, @today)
       WHERE ${whereClause}
       GROUP BY [MAGAZA], [MEHSUL_KODU], YEAR([TARIX]), MONTH([TARIX])
@@ -152,27 +284,38 @@ class OrderService {
     `;
 
     const todayMs = new Date(`${todayStr}T00:00:00Z`).getTime();
+    const skuLiftAcc = new Map();
+    const familyLiftAcc = new Map();
 
     const ingestSummary = (recordset) => {
       for (const r of recordset) {
         const key = `${normStore(r.storeCode)}||${normItem(r.itemCode)}`;
         const s30 = Math.max(0, Number(r.s30) || 0);
-        const sPrev30 = Math.max(0, Number(r.sPrev30) || 0);
-        const sM3 = Math.max(0, Number(r.sM3) || 0);
-        const sM4 = Math.max(0, Number(r.sM4) || 0);
         const s90 = Math.max(0, Number(r.s90) || 0);
         const s365 = Math.max(0, Number(r.s365) || 0);
-        const sSamePeriodLY = Math.max(0, Number(r.sSamePeriodLY) || 0);
-        const sellingDays30 = Math.max(0, Number(r.sellingDays30) || 0);
-        const sellingDays90 = Math.max(0, Number(r.sellingDays90) || 0);
-        const maxDayQty90 = Math.max(0, Number(r.maxDayQty90) || 0);
-        const maxDayQty30 = Math.max(0, Number(r.maxDayQty30) || 0);
+        const reg30 = Math.max(0, Number(r.reg30) || 0);
+        const regPrev30 = Math.max(0, Number(r.regPrev30) || 0);
+        const regM3 = Math.max(0, Number(r.regM3) || 0);
+        const regM4 = Math.max(0, Number(r.regM4) || 0);
+        const reg90 = Math.max(0, Number(r.reg90) || 0);
+        const reg365 = Math.max(0, Number(r.reg365) || 0);
+        const promoDays30 = Math.max(0, Number(r.promoDays30) || 0);
+        const promoDays90 = Math.max(0, Number(r.promoDays90) || 0);
+        const promoDays365 = Math.max(0, Number(r.promoDays365) || 0);
+        const promoQty365 = Math.max(0, Number(r.promoQty365) || 0);
+        const regSellingDays30 = Math.max(0, Number(r.regSellingDays30) || 0);
+        const regSellingDays90 = Math.max(0, Number(r.regSellingDays90) || 0);
+        const regSamePeriodLY = Math.max(0, Number(r.regSamePeriodLY) || 0);
+        const totalSamePeriodLY = Math.max(0, Number(r.totalSamePeriodLY) || 0);
+        const avgRegDay90 = Math.max(0, Number(r.avgRegDay90) || 0);
+        const stdRegDay90 = Math.max(0, Number(r.stdRegDay90) || 0);
+        const outlierDays90 = Math.max(0, Number(r.outlierDays90) || 0);
 
-        let activeDays = 365;
+        let activeDays = 0;
         if (r.firstSaleDate) {
           const firstMs = new Date(r.firstSaleDate).getTime();
           if (!Number.isNaN(firstMs)) {
-            activeDays = Math.min(365, Math.max(14, Math.round((todayMs - firstMs) / 86400000) + 1));
+            activeDays = Math.max(14, Math.round((todayMs - firstMs) / 86400000) + 1);
           }
         }
 
@@ -184,26 +327,54 @@ class OrderService {
           }
         }
 
-        const buckets = [s30, sPrev30, sM3, sM4];
-        const meanM = (s30 + sPrev30 + sM3 + sM4) / 4;
-        const varianceM = buckets.reduce((acc, v) => acc + Math.pow(v - meanM, 2), 0) / 4;
-        const stdMonthly = Math.sqrt(varianceM);
+        // Historical Promo Lift calculation: avg daily promo sales vs avg daily regular sales
+        const regCalendarDays365 = Math.max(1, Math.min(365, activeDays || 365) - promoDays365);
+        const avgRegDaily365 = reg365 / regCalendarDays365;
+        const avgPromoDaily365 = promoDays365 > 0 ? promoQty365 / promoDays365 : 0;
+
+        let histLiftPct = null;
+        if (promoDays365 >= 3 && avgRegDaily365 > 0.05 && avgPromoDaily365 > 0) {
+          const rawLift = ((avgPromoDaily365 / avgRegDaily365) - 1) * 100;
+          histLiftPct = clamp(rawLift, 0, 250);
+
+          // Accumulate for SKU-level & Category-level hierarchical fallback
+          const nSku = normItem(r.itemCode);
+          if (!skuLiftAcc.has(nSku)) skuLiftAcc.set(nSku, { sum: 0, cnt: 0 });
+          skuLiftAcc.get(nSku).sum += histLiftPct;
+          skuLiftAcc.get(nSku).cnt += 1;
+
+          const fam = cleanStr(r.familyName).toUpperCase();
+          if (fam) {
+            if (!familyLiftAcc.has(fam)) familyLiftAcc.set(fam, { sum: 0, cnt: 0 });
+            familyLiftAcc.get(fam).sum += histLiftPct;
+            familyLiftAcc.get(fam).cnt += 1;
+          }
+        }
 
         map.set(key, {
           s30,
-          sPrev30,
-          sM3,
-          sM4,
           s90,
           s365,
-          sSamePeriodLY,
-          sellingDays30,
-          sellingDays90,
-          maxDayQty90,
-          maxDayQty30,
+          reg30,
+          regPrev30,
+          regM3,
+          regM4,
+          reg90,
+          reg365,
+          promoDays30,
+          promoDays90,
+          promoDays365,
+          promoQty365,
+          regSellingDays30,
+          regSellingDays90,
+          regSamePeriodLY,
+          totalSamePeriodLY,
+          avgRegDay90,
+          stdRegDay90,
+          outlierDays90,
           activeDays,
           daysSinceLastSale,
-          stdMonthly,
+          histLiftPct,
           monthlyMap: {}
         });
       }
@@ -215,7 +386,10 @@ class OrderService {
         const entry = map.get(key);
         if (!entry) continue;
         const mKey = `${r.yr}-${String(r.mo).padStart(2, '0')}`;
-        entry.monthlyMap[mKey] = Number((Number(r.qty) || 0).toFixed(1));
+        entry.monthlyMap[mKey] = {
+          qty: Number((Number(r.qty) || 0).toFixed(1)),
+          promoQty: Number((Number(r.promoQty) || 0).toFixed(1))
+        };
       }
     };
 
@@ -268,42 +442,58 @@ class OrderService {
       console.warn('[OrderForecast] Multi-horizon sales enrichment warning:', err.message);
     }
 
-    // Finalize ordered 12-month history arrays
     for (const entry of map.values()) {
       entry.monthlyHistory = monthKeys.map((mk) => ({
         month: mk,
         label: `${mk.slice(5, 7)}.${mk.slice(2, 4)}`,
-        qty: entry.monthlyMap[mk] || 0
+        qty: entry.monthlyMap[mk]?.qty || 0,
+        promoQty: entry.monthlyMap[mk]?.promoQty || 0
       }));
       delete entry.monthlyMap;
     }
 
+    const skuLiftMap = new Map();
+    for (const [k, v] of skuLiftAcc.entries()) {
+      skuLiftMap.set(k, Number((v.sum / v.cnt).toFixed(1)));
+    }
+    const familyLiftMap = new Map();
+    for (const [k, v] of familyLiftAcc.entries()) {
+      familyLiftMap.set(k, Number((v.sum / v.cnt).toFixed(1)));
+    }
+
+    const bundle = { map, skuLiftMap, familyLiftMap };
     if (this.horizonCache.size >= 8) {
       const firstKey = this.horizonCache.keys().next().value;
       this.horizonCache.delete(firstKey);
     }
-    this.horizonCache.set(cacheKey, map);
-    return map;
+    this.horizonCache.set(cacheKey, bundle);
+    return bundle;
   }
 
   /**
-   * Auto-AI Enterprise Demand Forecasting & Replenishment Engine
+   * Enterprise Promo & Replenishment Forecast Engine (v3 — Audit-Verified)
+   * Formula:
+   *   OUTL = Base × RegularDays + Base × (1 + Lift) × PromoDays + SS + MinDisplay
+   *   NetNeed = max(0, OUTL - (StoreStock + OpenOrders30d))
    */
   async calculateOrder({
     itemCodes = [],
     storeCode = 'ALL',
     mode = 'auto', // 'auto' | 'budget' | 'boxes'
-    forecastModel = 'auto_ai', // 'auto_ai' | 'weighted' | 'trend' | 'seasonal' | 'recent30' | 'annual'
+    forecastModel = 'auto_ai', // 'auto_ai' | 'weighted' | 'seasonal' | 'trend' | 'recent30' | 'annual'
     targetDays = 21,
     leadTimeDays = 4,
-    serviceLevel = 95, // 85 | 90 | 95 | 98 | 99
-    promoLiftPct = 0, // -30 .. +200
+    serviceLevel = 95,
+    promoDays = 0, // Number of days within (targetDays + leadTimeDays) that are PROMO days!
+    promoLiftMode = 'auto_hist', // 'auto_hist' (from INSERT_MIQDARI) | 'manual'
+    promoLiftPct = 0, // Manual lift % (or fallback when no historical promo data exists)
+    minDisplayQty = 0, // Minimum presentation / shelf display stock (units)
     roundingRule = 'round', // 'round' | 'ceil' | 'floor'
     cleanOutliers = true,
     useSeasonality = true,
     compensateStockout = true,
     respectDepotStock = false,
-    maxCoverageDays = 0, // 0 = unlimited; e.g. 45 or 60 for shelf-life cap
+    maxCoverageDays = 0,
     targetBudgetAzn = 50000,
     fixedBoxes = 1,
     onlyOrderOpen = true,
@@ -321,13 +511,22 @@ class OrderService {
       force
     });
 
-    const horizonMap = await this._fetchMultiHorizonSalesMap(fullEntry.rows, storeCode, force);
+    // Run 370-day Promo/Regular Sales decomposition AND 30-day Open Orders in parallel!
+    const [{ map: horizonMap, skuLiftMap, familyLiftMap }, openOrders30dMap] = await Promise.all([
+      this._fetchMultiHorizonSalesMap(fullEntry.rows, storeCode, force),
+      this._fetchOpenOrders30dMap(fullEntry.rows, storeCode)
+    ]);
 
     const days = Math.max(1, Number(targetDays) || 21);
     const ltDays = Math.max(0, Number(leadTimeDays) || 0);
+    const totalHorizonDays = days + ltDays;
+    const effPromoDays = clamp(Number(promoDays) || 0, 0, totalHorizonDays);
+    const effRegularDays = Math.max(0, totalHorizonDays - effPromoDays);
+
     const slNum = Number(serviceLevel) || 95;
     const zScore = Z_SCORES[slNum] || 1.645;
-    const liftMult = Math.max(0.1, 1 + (Number(promoLiftPct) || 0) / 100);
+    const manualLiftPct = Math.max(-50, Number(promoLiftPct) || 0);
+    const minDisplay = Math.max(0, Number(minDisplayQty) || 0);
     const maxCov = Math.max(0, Number(maxCoverageDays) || 0);
 
     const baseRows = fullEntry.rows.map((r) => {
@@ -335,63 +534,63 @@ class OrderService {
       const key = `${normStore(r.storeCode)}||${normItem(r.itemCode)}`;
       const h = horizonMap.get(key);
 
+      // Use 30-day open orders (falling back to 5-day RAM cache if higher)
+      const openOrder30d = Math.max(openOrders30dMap.get(key) || 0, r.openOrder5dQty || 0);
+
       const rawSales30d = h ? h.s30 : Number((r.sales1yQty / 12).toFixed(2));
-      const salesPrev30d = h ? h.sPrev30 : rawSales30d;
       const rawSales90d = h ? h.s90 : Number((r.sales1yQty / 4).toFixed(2));
       const sales365d = h ? Math.max(h.s365, r.sales1yQty || 0) : (r.sales1yQty || 0);
-      const sSamePeriodLY = h ? h.sSamePeriodLY : 0;
-      const sellingDays30 = h ? h.sellingDays30 : (rawSales30d > 0 ? 15 : 0);
-      const sellingDays90 = h ? h.sellingDays90 : (rawSales90d > 0 ? 45 : 0);
-      const maxDayQty30 = h ? h.maxDayQty30 : 0;
-      const maxDayQty90 = h ? h.maxDayQty90 : 0;
+
+      // Pure Regular (Non-Promo) sales — past promos NEVER inflate regular baseline!
+      const reg30 = h ? (cleanOutliers ? h.reg30 : h.s30) : rawSales30d;
+      const regPrev30 = h ? h.regPrev30 : reg30;
+      const regM3 = h ? h.regM3 : reg30;
+      const regM4 = h ? h.regM4 : reg30;
+      const reg90 = h ? (cleanOutliers ? h.reg90 : h.s90) : rawSales90d;
+      const reg365 = h ? h.reg365 : sales365d;
+
+      const promoDays30 = h ? h.promoDays30 : 0;
+      const promoDays90 = h ? h.promoDays90 : 0;
+      const promoDays365 = h ? h.promoDays365 : 0;
+      const regSellingDays30 = h ? h.regSellingDays30 : (reg30 > 0 ? 15 : 0);
+      const regSellingDays90 = h ? h.regSellingDays90 : (reg90 > 0 ? 45 : 0);
+      const outlierCleaned = h ? (cleanOutliers && h.outlierDays90 > 0) : false;
       const activeDays = h ? h.activeDays : 365;
       const daysSinceLastSale = h ? h.daysSinceLastSale : 0;
 
-      // 1. Outlier / Wholesale Spike Dampening (Winsorization)
-      let adjSales30d = rawSales30d;
-      let adjSales90d = rawSales90d;
-      let outlierCleaned = false;
-      if (cleanOutliers && sellingDays90 >= 4 && maxDayQty90 > 0) {
-        const avgSellDay90 = rawSales90d / Math.max(1, sellingDays90);
-        const cap90 = Math.max(avgSellDay90 * 4.5, boxSize * 2);
-        if (maxDayQty90 > cap90) {
-          const excess90 = maxDayQty90 - cap90;
-          adjSales90d = Math.max(0, rawSales90d - excess90);
-          outlierCleaned = true;
-        }
-        if (sellingDays30 >= 2 && maxDayQty30 > cap90) {
-          const excess30 = maxDayQty30 - cap90;
-          adjSales30d = Math.max(0, rawSales30d - excess30);
-          outlierCleaned = true;
-        }
-      }
+      // Pure regular calendar days (excluding past promo days so regular velocity isn't diluted!)
+      const regCalDays30 = Math.max(7, 30 - promoDays30);
+      const regCalDays90 = Math.max(15, Math.min(90, Math.max(30, activeDays)) - promoDays90);
+      const regCalDays365 = Math.max(30, Math.min(365, Math.max(30, activeDays)) - promoDays365);
 
-      // 2. Stockout Censored Demand Compensation
-      // If store currently has 0 stock and stopped selling recently on an otherwise active SKU,
-      // don't divide 30d sales by the stockout gap days!
-      let effectiveDays30 = 30;
+      // B5 Fix: Smooth Stockout Compensation (NO 20d -> 21d cliff!)
+      let effRegCalDays30 = regCalDays30;
       let stockoutCompensated = false;
-      if (
-        compensateStockout &&
-        (Number(r.stockQty) || 0) <= 0 &&
-        sellingDays90 >= 12 &&
-        daysSinceLastSale >= 3 &&
-        daysSinceLastSale <= 20
-      ) {
-        effectiveDays30 = Math.max(10, 30 - daysSinceLastSale);
+      let prolongedStockoutWeight = 0; // 0..1 shift from d30 to d90 when empty >15d
+      if (compensateStockout && (Number(r.stockQty) || 0) <= 0 && regSellingDays90 >= 10 && daysSinceLastSale >= 3) {
         stockoutCompensated = true;
+        if (daysSinceLastSale <= 15) {
+          effRegCalDays30 = Math.max(10, regCalDays30 - daysSinceLastSale);
+        } else {
+          // Smoothly shift weight to 90d rate instead of dropping off a cliff!
+          effRegCalDays30 = Math.max(10, regCalDays30 - 15);
+          prolongedStockoutWeight = clamp((daysSinceLastSale - 15) / 15, 0, 0.85);
+        }
       }
 
-      const d30Rate = adjSales30d / effectiveDays30;
-      const d90Rate = adjSales90d / Math.min(90, Math.max(30, activeDays));
-      const dAnnualRate = sales365d > 0 ? sales365d / Math.max(30, activeDays) : 0;
+      const rawD30Rate = reg30 / effRegCalDays30;
+      const d90Rate = reg90 / regCalDays90;
+      const dAnnualRate = reg365 > 0 ? reg365 / regCalDays365 : 0;
+      const d30Rate =
+        prolongedStockoutWeight > 0
+          ? rawD30Rate * (1 - prolongedStockoutWeight) + d90Rate * prolongedStockoutWeight
+          : rawD30Rate;
 
-      // 3. Demand Pattern Classification (Syntetos-Boylan ADI / CV² Matrix)
-      const activeWindow90 = Math.min(90, Math.max(30, activeDays));
-      const adi = sellingDays90 > 0 ? activeWindow90 / sellingDays90 : 99;
-      const meanMonthly = (rawSales30d + salesPrev30d + (h ? h.sM3 : rawSales30d) + (h ? h.sM4 : rawSales30d)) / 4;
-      const stdMonthly = h ? h.stdMonthly : meanMonthly * 0.3;
-      const cv2 = meanMonthly > 0 ? Math.pow(stdMonthly / meanMonthly, 2) : 0;
+      // C2 Fix: True Syntetos-Boylan ADI & CV² computed on non-zero DAILY regular sales!
+      const adi = regSellingDays90 > 0 ? regCalDays90 / regSellingDays90 : 99;
+      const avgRegDay90 = h ? h.avgRegDay90 : 0;
+      const stdRegDay90 = h ? h.stdRegDay90 : 0;
+      const cv2 = avgRegDay90 > 0 ? Math.pow(stdRegDay90 / avgRegDay90, 2) : 0;
 
       let demandPattern = 'SMOOTH';
       if (sales365d <= 0 && rawSales30d <= 0) {
@@ -404,113 +603,151 @@ class OrderService {
         demandPattern = 'ERRATIC';
       }
 
-      // 4. YoY Seasonal Index (Upcoming 30d last year vs average 30d over the year)
+      // B2 Fix: Require FULL >= 365 days history for YoY Seasonality (never 320d!)
+      const regSamePeriodLY = h ? h.regSamePeriodLY : 0;
       let seasonalIndex = 1.0;
-      if (useSeasonality && activeDays >= 320 && sSamePeriodLY > 0 && dAnnualRate > 0) {
+      if (useSeasonality && activeDays >= 365 && regSamePeriodLY > 0 && dAnnualRate > 0) {
         const avgMonthly365 = dAnnualRate * 30;
         if (avgMonthly365 >= 3) {
-          seasonalIndex = clamp(sSamePeriodLY / avgMonthly365, 0.7, 1.75);
-          // Blend 60% toward YoY seasonal index to avoid overfitting single-year noise
-          seasonalIndex = 1 + (seasonalIndex - 1) * 0.6;
+          const rawSI = clamp(regSamePeriodLY / avgMonthly365, 0.7, 1.75);
+          seasonalIndex = 1 + (rawSI - 1) * 0.6;
         }
       }
 
-      // 5. Trend % (last 30d vs prev 30d)
+      // Trend % (clean regular 30d vs prev 30d)
       let trendPct = 0;
-      if (salesPrev30d > 0.5) {
-        trendPct = ((adjSales30d - salesPrev30d) / salesPrev30d) * 100;
-      } else if (adjSales30d > 0 && salesPrev30d === 0) {
-        trendPct = 40;
+      if (regPrev30 > 0.5) {
+        trendPct = ((reg30 - regPrev30) / regPrev30) * 100;
+      } else if (reg30 > 0 && regPrev30 === 0) {
+        trendPct = 30;
       }
-      const clampedTrendPct = clamp(trendPct, -75, 140);
+      const clampedTrendPct = clamp(trendPct, -60, 100);
 
-      // 6. Compute Base Daily Forecast by Model
+      // B3 Fix: ZERO Double-Counting of d30 + Trend + Seasonality!
+      // Seasonal Index (SI) is ONLY applied to the annual anchor (dAnnualRate * SI),
+      // NEVER stacked on top of d30 (which already reflects current seasonality & trend)!
       let baseDaily = 0;
       let modelUsed = forecastModel;
+      const seasonalAnnualRate = dAnnualRate * (useSeasonality ? seasonalIndex : 1);
 
       if (forecastModel === 'recent30') {
         baseDaily = d30Rate > 0 ? d30Rate : d90Rate;
       } else if (forecastModel === 'annual') {
-        baseDaily = sales365d / 365;
+        baseDaily = dAnnualRate;
       } else if (forecastModel === 'seasonal') {
-        const w = 0.45 * d30Rate + 0.35 * d90Rate + 0.2 * dAnnualRate;
-        baseDaily = w * seasonalIndex;
+        baseDaily = 0.4 * d30Rate + 0.25 * d90Rate + 0.35 * seasonalAnnualRate;
       } else if (forecastModel === 'trend') {
-        const w = 0.5 * d30Rate + 0.3 * d90Rate + 0.2 * dAnnualRate;
-        const dampedTrend = 1 + clamp(clampedTrendPct / 100, -0.3, 0.45) * 0.45;
-        baseDaily = w * dampedTrend;
+        const dampedTrend = 1 + clamp(clampedTrendPct / 100, -0.25, 0.3) * 0.35;
+        baseDaily = 0.45 * d30Rate + 0.35 * (d90Rate * dampedTrend) + 0.2 * seasonalAnnualRate;
       } else if (forecastModel === 'weighted') {
         baseDaily = 0.5 * d30Rate + 0.3 * d90Rate + 0.2 * dAnnualRate;
       } else {
-        // 'auto_ai': Automatically chooses the statistically optimal model per SKU pattern!
+        // 'auto_ai': Pattern-aware model without double-counting!
         if (demandPattern === 'INTERMITTENT' || demandPattern === 'LUMPY') {
-          // Croston-SBA (Syntetos-Boylan Approximation): dampens intermittent over-forecast by (1 - alpha/2)
           const alpha = 0.2;
-          const avgOrderSize = sellingDays90 > 0 ? adjSales90d / sellingDays90 : 0;
-          const crostonDaily = adi > 0 ? (avgOrderSize / adi) * (1 - alpha / 2) : 0;
-          baseDaily = (0.65 * crostonDaily + 0.35 * dAnnualRate) * (useSeasonality ? seasonalIndex : 1);
+          const crostonDaily = adi > 0 ? (avgRegDay90 / adi) * (1 - alpha / 2) : 0;
+          baseDaily = 0.65 * crostonDaily + 0.35 * seasonalAnnualRate;
           modelUsed = 'Croston-SBA';
         } else if (demandPattern === 'ERRATIC') {
-          // Heavy smoothing + YoY seasonality for volatile SKUs
-          const smoothed = 0.35 * d30Rate + 0.4 * d90Rate + 0.25 * dAnnualRate;
-          baseDaily = smoothed * (useSeasonality ? seasonalIndex : 1);
+          baseDaily = 0.35 * d30Rate + 0.35 * d90Rate + 0.3 * seasonalAnnualRate;
           modelUsed = 'Damped-Seasonal';
         } else {
-          // SMOOTH fast-mover: Multi-Horizon Weighted + Bounded Trend + YoY Seasonality
-          const w = 0.5 * d30Rate + 0.3 * d90Rate + 0.2 * dAnnualRate;
-          const dampedTrend = 1 + clamp(clampedTrendPct / 100, -0.25, 0.35) * 0.35;
-          baseDaily = w * dampedTrend * (useSeasonality ? seasonalIndex : 1);
+          // SMOOTH: d30 already captures recent trend/season; SI only adjusts the annual anchor!
+          baseDaily = 0.45 * d30Rate + 0.3 * d90Rate + 0.25 * seasonalAnnualRate;
           modelUsed = 'AI-Hybrid';
         }
       }
+      baseDaily = Math.max(0, baseDaily);
 
-      const forecastDaily = Math.max(0, baseDaily * liftMult);
-
-      // 7. In-Sample Backtest Accuracy % (predict last 30d from prior history vs actual adjSales30d)
-      let accuracyPct = 0;
-      if (rawSales30d > 0 || salesPrev30d > 0) {
-        const priorMonthlyPred = (salesPrev30d * 0.55 + (h ? h.sM3 : salesPrev30d) * 0.3 + dAnnualRate * 30 * 0.15);
-        const denom = Math.max(1, adjSales30d, priorMonthlyPred);
-        const errRatio = Math.abs(adjSales30d - priorMonthlyPred) / denom;
-        accuracyPct = Math.round(clamp((1 - errRatio) * 100, 35, 99));
+      // A Fix: Hierarchical Historical Promo Lift (Store×SKU -> SKU -> Category -> Manual)
+      let appliedLiftPct = 0;
+      let liftSource = 'Yoxdur';
+      if (effPromoDays > 0) {
+        if (promoLiftMode === 'manual') {
+          appliedLiftPct = manualLiftPct;
+          liftSource = 'Manual';
+        } else {
+          const nSku = normItem(r.itemCode);
+          const fam = cleanStr(r.familyName).toUpperCase();
+          if (h && h.histLiftPct !== null) {
+            appliedLiftPct = h.histLiftPct;
+            liftSource = 'Mağaza×SKU';
+          } else if (skuLiftMap.has(nSku)) {
+            appliedLiftPct = skuLiftMap.get(nSku);
+            liftSource = 'SKU Orta';
+          } else if (fam && familyLiftMap.has(fam)) {
+            appliedLiftPct = familyLiftMap.get(fam);
+            liftSource = 'Kateqoriya';
+          } else {
+            appliedLiftPct = manualLiftPct;
+            liftSource = manualLiftPct > 0 ? 'Manual (Fallback)' : 'Data Yoxdur';
+          }
+        }
       }
 
-      // 8. Statistical Safety Stock (Gaussian for Smooth/Erratic, Poisson-capped for Intermittent/Lumpy)
+      const promoMultiplier = Math.max(0.1, 1 + appliedLiftPct / 100);
+      // Exact split demand: RegularDays at Base + PromoDays at Base*(1+Lift)
+      const horizonDemandQty =
+        baseDaily * effRegularDays + baseDaily * promoMultiplier * effPromoDays;
+      const blendedDailyForecast =
+        totalHorizonDays > 0 ? horizonDemandQty / totalHorizonDays : baseDaily;
+
+      // C5 Fix: Multi-Period 3-Month WAPE & Bias Backtest (not just 1 month!)
+      let accuracyPct = 0;
+      let biasPct = 0;
+      if (reg30 > 0 || regPrev30 > 0 || regM3 > 0) {
+        const pred1 = regPrev30 * 0.6 + regM3 * 0.4; // predict reg30
+        const pred2 = regM3 * 0.6 + regM4 * 0.4; // predict regPrev30
+        const sumActual = reg30 + regPrev30;
+        const sumAbsErr = Math.abs(reg30 - pred1) + Math.abs(regPrev30 - pred2);
+        const sumSignedErr = (pred1 - reg30) + (pred2 - regPrev30);
+        if (sumActual > 0.5) {
+          const wape = sumAbsErr / sumActual;
+          accuracyPct = Math.round(clamp((1 - wape) * 100, 30, 99));
+          biasPct = Math.round(clamp((sumSignedErr / sumActual) * 100, -99, 99));
+        }
+      }
+
+      // B1 Fix: True Daily Standard Deviation directly from SQL STDEV (and √L)!
       const effLt = Math.max(1, ltDays);
       let safetyStockQty = 0;
-      if (forecastDaily > 0) {
+      if (baseDaily > 0) {
         if (demandPattern === 'INTERMITTENT' || demandPattern === 'LUMPY') {
-          // Poisson-based safety stock: Z * sqrt(expected demand during lead time)
-          safetyStockQty = zScore * Math.sqrt(forecastDaily * effLt);
+          safetyStockQty = zScore * Math.sqrt(blendedDailyForecast * effLt);
         } else {
-          const stdDailyRaw = stdMonthly / Math.sqrt(30);
-          const stdDaily = Math.max(stdDailyRaw, forecastDaily * 0.16);
-          safetyStockQty = zScore * stdDaily * Math.sqrt(effLt);
+          // True daily σ from SQL (adjusted for zero-day incidence), with floor 0.20 * baseDaily
+          const sellProb = clamp(regSellingDays90 / Math.max(1, regCalDays90), 0.1, 1);
+          const trueDailySigma =
+            stdRegDay90 > 0
+              ? Math.sqrt(sellProb * Math.pow(stdRegDay90, 2) + sellProb * (1 - sellProb) * Math.pow(avgRegDay90, 2))
+              : baseDaily * 0.35;
+          const sigmaDaily = Math.max(trueDailySigma, baseDaily * 0.2);
+          safetyStockQty = zScore * sigmaDaily * Math.sqrt(effLt);
         }
-        // Cap safety stock sensibly so it never exceeds 1.2x target cycle demand
-        safetyStockQty = Math.min(safetyStockQty, forecastDaily * days * 1.2);
+        safetyStockQty = Math.min(safetyStockQty, blendedDailyForecast * days * 1.15);
       }
 
-      // 9. Reorder Point (ROP) & Order-Up-To Level (OUTL)
-      const ropQty = forecastDaily * ltDays + safetyStockQty;
-      let targetStockQty = forecastDaily * (days + ltDays) + safetyStockQty;
-      if (maxCov > 0 && forecastDaily > 0) {
-        targetStockQty = Math.min(targetStockQty, forecastDaily * maxCov);
+      // A Fix: Exact Target Stock (OUTL) Formula:
+      // OUTL = Base × RegularDays + Base × (1 + Lift) × PromoDays + SS + MinDisplay
+      const ropQty = blendedDailyForecast * ltDays + safetyStockQty;
+      let targetStockQty = horizonDemandQty + safetyStockQty + (baseDaily > 0 || effPromoDays > 0 ? minDisplay : 0);
+      if (maxCov > 0 && blendedDailyForecast > 0) {
+        targetStockQty = Math.min(targetStockQty, blendedDailyForecast * maxCov + minDisplay);
       }
 
-      const effectiveStock = Math.max(0, r.stockQty) + (r.openOrder5dQty || 0);
+      const effectiveStock = Math.max(0, r.stockQty) + openOrder30d;
       const stockDays =
-        forecastDaily > 0 ? effectiveStock / forecastDaily : effectiveStock > 0 ? 999 : 0;
+        blendedDailyForecast > 0 ? effectiveStock / blendedDailyForecast : effectiveStock > 0 ? 999 : 0;
 
-      // 10. Risk Classification
+      // Risk Classification
       let riskStatus = 'NORMAL';
-      if (forecastDaily > 0 && (effectiveStock <= ropQty || stockDays <= Math.max(3, ltDays))) {
+      if (blendedDailyForecast > 0 && (effectiveStock <= ropQty || stockDays <= Math.max(3, ltDays))) {
         riskStatus = 'KRİTİK';
-      } else if (forecastDaily > 0 && stockDays < days * 0.5) {
+      } else if (blendedDailyForecast > 0 && stockDays < days * 0.5) {
         riskStatus = 'RİSKLİ';
-      } else if (forecastDaily > 0 && stockDays > days * 1.65) {
+      } else if (blendedDailyForecast > 0 && stockDays > days * 1.65) {
         riskStatus = 'OVER-STOK';
-      } else if (forecastDaily === 0 && effectiveStock > 0) {
+      } else if (blendedDailyForecast === 0 && effectiveStock > 0) {
         riskStatus = 'HƏRƏKƏTSİZ';
       }
 
@@ -520,21 +757,31 @@ class OrderService {
       return {
         ...r,
         boxSize,
+        openOrder5dQty: Number(openOrder30d.toFixed(1)), // Now 30-day all open orders!
         sales30d: Number(rawSales30d.toFixed(1)),
         sales90d: Number(rawSales90d.toFixed(1)),
         sales1yQty: Number(sales365d.toFixed(1)),
-        samePeriodLY: Number(sSamePeriodLY.toFixed(1)),
+        reg30: Number(reg30.toFixed(1)),
+        samePeriodLY: Number(regSamePeriodLY.toFixed(1)),
         seasonalIndex: Number(seasonalIndex.toFixed(2)),
         trendPct: Number(clampedTrendPct.toFixed(1)),
         demandPattern,
         modelUsed,
         accuracyPct,
+        biasPct,
         outlierCleaned,
         stockoutCompensated,
-        sellingDays30,
-        sellingDays90,
+        sellingDays30: regSellingDays30,
+        sellingDays90: regSellingDays90,
+        promoDays365,
+        appliedLiftPct: Number(appliedLiftPct.toFixed(1)),
+        liftSource,
+        effRegularDays,
+        effPromoDays,
+        baseDaily: Number(baseDaily.toFixed(2)),
+        dailySales: Number(blendedDailyForecast.toFixed(2)),
+        minDisplayQty: minDisplay,
         monthlyHistory: h?.monthlyHistory || [],
-        dailySales: Number(forecastDaily.toFixed(2)),
         safetyStockQty: Number(safetyStockQty.toFixed(1)),
         ropQty: Number(ropQty.toFixed(1)),
         targetStockQty: Number(targetStockQty.toFixed(1)),
@@ -551,7 +798,7 @@ class OrderService {
       };
     });
 
-    // Dynamic ABC Classification (90d revenue: A=80%, B=95%, C=100%)
+    // Dynamic ABC Classification
     const totalRev90 = baseRows.reduce((acc, r) => acc + r.revenue90d, 0);
     if (totalRev90 > 0) {
       const byRev = [...baseRows].sort((a, b) => b.revenue90d - a.revenue90d);
@@ -566,7 +813,7 @@ class OrderService {
       }
     }
 
-    // Replenishment Calculation per Mode
+    // Core Replenishment Modes
     if (mode === 'boxes') {
       const bx = Math.max(0, Number(fixedBoxes) || 1);
       for (const r of baseRows) {
@@ -575,7 +822,7 @@ class OrderService {
       }
     } else if (mode === 'auto') {
       for (const r of baseRows) {
-        if (r.dailySales <= 0) continue;
+        if (r.dailySales <= 0 && r.minDisplayQty <= 0) continue;
         const rawNeed = Math.max(0, r.targetStockQty - r.effectiveStock);
         if (rawNeed <= 0) continue;
         r.orderBoxes = convertToBoxes(rawNeed, r.boxSize, roundingRule);
@@ -609,7 +856,7 @@ class OrderService {
             }
           }
         } else if (totalBaselineCost > budget) {
-          const scale = budget / totalBaselineCost;
+          // Pass 1: Minimum 1 box to critical/A-class stores first
           const prioritized = [...needs]
             .filter((n) => n.needBoxes > 0)
             .sort(
@@ -618,7 +865,7 @@ class OrderService {
                 a.row.stockDays - b.row.stockDays ||
                 b.row.dailySales - a.row.dailySales
             );
-
+          const scale = budget / totalBaselineCost;
           for (const n of prioritized) {
             const scaledBoxes = Math.max(1, Math.floor(n.needBoxes * scale));
             if (scaledBoxes > 0 && spent + scaledBoxes * n.boxCost <= budget) {
@@ -628,6 +875,7 @@ class OrderService {
           }
         }
 
+        // Greedy optimization pass factoring in boxCost efficiency & ABC priority
         let remaining = budget - spent;
         let safetyIter = 0;
         while (remaining > 0 && safetyIter < 5000) {
@@ -640,7 +888,8 @@ class OrderService {
             const projectedStock = r.effectiveStock + r.orderBoxes * r.boxSize;
             const projectedDays = r.dailySales > 0 ? projectedStock / r.dailySales : 9999;
             const abcBonus = r.abcClass === 'A' ? 1.5 : r.abcClass === 'B' ? 1.15 : 1.0;
-            const score = ((r.dailySales + 0.01) * abcBonus) / (projectedDays + 1);
+            // Value-per-AZN urgency score (accounts for box cost!)
+            const score = ((r.dailySales * r.purchasePrice + 0.01) * abcBonus) / ((projectedDays + 1) * Math.sqrt(boxCost));
             if (score > bestScore) {
               bestScore = score;
               bestRow = r;
@@ -654,7 +903,7 @@ class OrderService {
       }
     }
 
-    // Optional Depot Stock Constraint (Tip 40)
+    // C3 Fix: Fair-Share Depot Allocation (Minimum 1 box per needing store first, then proportional!)
     if (respectDepotStock) {
       const bySku = new Map();
       for (const r of baseRows) {
@@ -665,15 +914,46 @@ class OrderService {
         }
       }
       for (const skuRows of bySku.values()) {
+        const totalRequestedBoxes = skuRows.reduce((s, r) => s + r.orderBoxes, 0);
+        const boxSize = skuRows[0].boxSize || 1;
+        let availBoxes = Math.floor(Math.max(0, Number(skuRows[0].depotStock) || 0) / boxSize);
+        if (totalRequestedBoxes <= availBoxes) continue;
+
+        // Sort by urgency (lowest stockDays first)
         skuRows.sort((a, b) => a.stockDays - b.stockDays || b.dailySales - a.dailySales);
-        let availDepot = Math.max(0, Number(skuRows[0].depotStock) || 0);
+        const origReq = new Map(skuRows.map((r) => [r, r.orderBoxes]));
         for (const r of skuRows) {
-          const maxBoxes = Math.floor(availDepot / r.boxSize);
-          if (r.orderBoxes > maxBoxes) {
-            r.orderBoxes = Math.max(0, maxBoxes);
-            r.depotCapped = true;
+          r.orderBoxes = 0;
+          r.depotCapped = true;
+        }
+
+        // Pass 1: Fair minimum (1 box to every needing store until depot runs out)
+        for (const r of skuRows) {
+          if (availBoxes <= 0) break;
+          r.orderBoxes = 1;
+          availBoxes -= 1;
+        }
+
+        // Pass 2: Distribute remaining depot boxes proportionally to remaining need
+        if (availBoxes > 0) {
+          const remNeeds = skuRows.map((r) => Math.max(0, (origReq.get(r) || 0) - r.orderBoxes));
+          const sumRem = remNeeds.reduce((a, b) => a + b, 0);
+          if (sumRem > 0) {
+            for (let i = 0; i < skuRows.length && availBoxes > 0; i++) {
+              const share = Math.min(remNeeds[i], Math.floor((remNeeds[i] / sumRem) * availBoxes));
+              if (share > 0) {
+                skuRows[i].orderBoxes += share;
+                availBoxes -= share;
+              }
+            }
+            // Any leftover single boxes go to highest urgency stores with remaining need
+            for (let i = 0; i < skuRows.length && availBoxes > 0; i++) {
+              if (skuRows[i].orderBoxes < (origReq.get(skuRows[i]) || 0)) {
+                skuRows[i].orderBoxes += 1;
+                availBoxes -= 1;
+              }
+            }
           }
-          availDepot = Math.max(0, availDepot - r.orderBoxes * r.boxSize);
         }
       }
     }
@@ -701,6 +981,10 @@ class OrderService {
       accRows.length > 0
         ? Math.round(accRows.reduce((s, r) => s + r.accuracyPct, 0) / accRows.length)
         : 0;
+    const avgBiasPct =
+      accRows.length > 0
+        ? Math.round(accRows.reduce((s, r) => s + r.biasPct, 0) / accRows.length)
+        : 0;
 
     const summary = {
       rowCount: finalRows.length,
@@ -711,6 +995,7 @@ class OrderService {
       outlierCleanedCount: finalRows.filter((r) => r.outlierCleaned).length,
       stockoutCompensatedCount: finalRows.filter((r) => r.stockoutCompensated).length,
       avgAccuracyPct,
+      avgBiasPct,
       storeCount: new Set(finalRows.filter((r) => r.orderBoxes > 0).map((r) => r.storeCode)).size,
       skuCount: new Set(finalRows.filter((r) => r.orderBoxes > 0).map((r) => r.itemCode)).size,
       totalBoxes: finalRows.reduce((s, r) => s + r.orderBoxes, 0),
@@ -729,7 +1014,11 @@ class OrderService {
       targetDays: days,
       leadTimeDays: ltDays,
       serviceLevel: slNum,
-      promoLiftPct: Number(promoLiftPct) || 0,
+      promoDays: effPromoDays,
+      regularDays: effRegularDays,
+      promoLiftMode,
+      promoLiftPct: manualLiftPct,
+      minDisplayQty: minDisplay,
       roundingRule,
       cleanOutliers: Boolean(cleanOutliers),
       useSeasonality: Boolean(useSeasonality),
@@ -755,22 +1044,27 @@ class OrderService {
       'TELEB TIPI',
       'MODEL',
       'DEQIQLIK (%)',
+      'BIAS (%)',
       'SATICI',
       'SATICI ADI',
       'ESAS BARKOD',
       'QUTU ICI',
       'Stok miqdari',
       'Depo stoku',
-      'Son 5 Gun Aciq Sifaris',
-      '30 Gun Satis',
-      '90 Gun Satis',
+      '30G Aciq Sifaris',
+      '30G Cemi Satis',
+      '30G Temiz Baza',
+      '90G Satis',
       '1 Illik Satis',
       'Kecen Il Eyni Dovr',
       'Movsum Indeksi',
       'Trend (%)',
-      'Gunluk Proqnoz',
+      'Baza Gunluk',
+      'Promo Gunu',
+      'Promo Lift (%)',
+      'Lift Menbeyi',
       'Tehlukesizlik Stoku (SS)',
-      'ROP',
+      'Min Vitrin',
       'Hedef Stok (OUTL)',
       'Cari Stok Gunu',
       'ALIS QIYMETI',
@@ -801,6 +1095,7 @@ class OrderService {
         r.demandPattern || 'SMOOTH',
         r.modelUsed || 'auto_ai',
         r.accuracyPct || 0,
+        r.biasPct || 0,
         r.supplierCode,
         r.supplierName,
         r.barcode,
@@ -809,14 +1104,18 @@ class OrderService {
         r.depotStock || 0,
         r.openOrder5dQty || 0,
         r.sales30d || 0,
+        r.reg30 || 0,
         r.sales90d || 0,
         r.sales1yQty || 0,
         r.samePeriodLY || 0,
         r.seasonalIndex || 1,
         r.trendPct || 0,
-        r.dailySales || 0,
+        r.baseDaily || 0,
+        r.effPromoDays || 0,
+        r.appliedLiftPct || 0,
+        r.liftSource || '',
         r.safetyStockQty || 0,
-        r.ropQty || 0,
+        r.minDisplayQty || 0,
         r.targetStockQty || 0,
         r.stockDays >= 999 ? 999 : r.stockDays || 0,
         r.purchasePrice || 0,
@@ -828,33 +1127,7 @@ class OrderService {
     }
 
     aoa.push([
-      '',
-      'CEMI',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
+      '', 'CEMI', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
       totBoxes,
       Number(totQty.toFixed(2)),
       Number(totAmount.toFixed(2)),
@@ -862,16 +1135,8 @@ class OrderService {
     ]);
 
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [
-      { wch: 11 }, { wch: 13 }, { wch: 36 }, { wch: 6 }, { wch: 12 }, { wch: 14 },
-      { wch: 14 }, { wch: 12 }, { wch: 11 }, { wch: 24 }, { wch: 16 }, { wch: 10 },
-      { wch: 12 }, { wch: 12 }, { wch: 16 }, { wch: 12 }, { wch: 12 }, { wch: 13 },
-      { wch: 15 }, { wch: 13 }, { wch: 11 }, { wch: 14 }, { wch: 18 }, { wch: 10 },
-      { wch: 15 }, { wch: 13 }, { wch: 13 }, { wch: 14 }, { wch: 15 }, { wch: 18 }, { wch: 16 }
-    ];
-
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'AI Forecast Order Plan');
+    XLSX.utils.book_append_sheet(wb, ws, 'AI Forecast & Promo Plan');
     return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
   }
 }

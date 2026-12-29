@@ -101,7 +101,10 @@ export default function OrderPage() {
   const [targetDays, setTargetDays] = useState(21);
   const [leadTimeDays, setLeadTimeDays] = useState(4);
   const [serviceLevel, setServiceLevel] = useState(95);
-  const [promoLiftPct, setPromoLiftPct] = useState(0);
+  const [promoDays, setPromoDays] = useState(0);
+  const [promoLiftMode, setPromoLiftMode] = useState('auto_hist');
+  const [promoLiftPct, setPromoLiftPct] = useState(30);
+  const [minDisplayQty, setMinDisplayQty] = useState(0);
   const [roundingRule, setRoundingRule] = useState('round');
   const [cleanOutliers, setCleanOutliers] = useState(true);
   const [useSeasonality, setUseSeasonality] = useState(true);
@@ -158,7 +161,10 @@ export default function OrderPage() {
         targetDays,
         leadTimeDays,
         serviceLevel,
+        promoDays,
+        promoLiftMode,
         promoLiftPct,
+        minDisplayQty,
         roundingRule,
         cleanOutliers,
         useSeasonality,
@@ -535,27 +541,66 @@ export default function OrderPage() {
                 </div>
               </div>
 
-              {/* Promo / Seasonal Lift */}
+              {/* Promo Days & Historical Lift */}
               <div className="space-y-1">
                 <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Promo / Mövsüm Lift ({promoLiftPct >= 0 ? `+${promoLiftPct}%` : `${promoLiftPct}%`})
+                  Promo Günü ({promoDays}g / Adi {Math.max(0, targetDays + leadTimeDays - promoDays)}g)
                 </label>
                 <div className="flex items-center gap-1">
-                  {LIFT_PRESETS.map((lf) => (
+                  {[0, 7, 10, 14].map((pd) => (
                     <button
-                      key={lf}
+                      key={pd}
                       type="button"
-                      onClick={() => setPromoLiftPct(lf)}
+                      onClick={() => setPromoDays(pd)}
                       className={`flex-1 h-8 rounded-md font-mono-num text-[11px] font-bold cursor-pointer ${
-                        promoLiftPct === lf
+                        promoDays === pd
                           ? 'neon-btn-violet text-white'
                           : 'bg-white border border-slate-200 text-slate-600'
                       }`}
                     >
-                      +{lf}%
+                      {pd === 0 ? 'Adi' : `${pd}g`}
                     </button>
                   ))}
                 </div>
+              </div>
+            </div>
+
+            {/* Promo Lift Mode & Min Display Strip (visible whenever Promo Days > 0 or always compact) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-slate-500 shrink-0">Lift Mənbəyi:</span>
+                <select
+                  value={promoLiftMode}
+                  onChange={(e) => setPromoLiftMode(e.target.value)}
+                  className="flex-1 h-7 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700"
+                >
+                  <option value="auto_hist">Avto (Keçmiş Insert-dən)</option>
+                  <option value="manual">Manual Lift (%)</option>
+                </select>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-slate-500 shrink-0">
+                  {promoLiftMode === 'auto_hist' ? 'Fallback Lift %:' : 'Manual Lift %:'}
+                </span>
+                <input
+                  type="number"
+                  min={-30}
+                  max={300}
+                  value={promoLiftPct}
+                  onChange={(e) => setPromoLiftPct(Number(e.target.value) || 0)}
+                  className="w-20 h-7 rounded-md border border-slate-200 bg-white px-2 font-mono-num text-xs font-bold text-center"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-slate-500 shrink-0">Min. Vitrin (əd):</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={500}
+                  value={minDisplayQty}
+                  onChange={(e) => setMinDisplayQty(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-20 h-7 rounded-md border border-slate-200 bg-white px-2 font-mono-num text-xs font-bold text-center"
+                />
               </div>
             </div>
 
@@ -983,7 +1028,7 @@ export default function OrderPage() {
                   { key: 'riskStatus', label: 'RİSK', cls: 'text-center' },
                   { key: 'boxSize', label: 'QUTU', cls: 'text-right' },
                   { key: 'stockQty', label: 'STOK', cls: 'text-right' },
-                  { key: 'openOrder5dQty', label: 'AÇIQ 5G', cls: 'text-right' },
+                  { key: 'openOrder5dQty', label: 'AÇIQ 30G', cls: 'text-right' },
                   { key: 'sales30d', label: '30G SATIŞ', cls: 'text-right' },
                   { key: 'sales90d', label: '90G SATIŞ', cls: 'text-right' },
                   { key: 'seasonalIndex', label: 'MÖVSÜM', cls: 'text-right' },
@@ -1310,14 +1355,17 @@ export default function OrderPage() {
                 Addım-addım Sifariş Düsturu
               </div>
               {[
-                ['Son 30 Gün / 90 Gün / 1 İl Satış', `${formatNumber(selectedRow.sales30d, 1)} / ${formatNumber(selectedRow.sales90d, 1)} / ${formatNumber(selectedRow.sales1yQty, 0)}`],
+                ['Son 30G Cəmi / Təmiz Baza / 90G', `${formatNumber(selectedRow.sales30d, 1)} / ${formatNumber(selectedRow.reg30 || 0, 1)} / ${formatNumber(selectedRow.sales90d, 0)}`],
                 ['Keçən İl Eyni Dövr (YoY)', `${formatNumber(selectedRow.samePeriodLY || 0, 1)} ədəd (${Number(selectedRow.seasonalIndex || 1).toFixed(2)}×)`],
-                ['Satış Aktivliyi (30G / 90G)', `${selectedRow.sellingDays30} gün / ${selectedRow.sellingDays90} gün`],
-                ['Gündəlik Proqnoz (Forecast)', `${formatNumber(selectedRow.dailySales, 2)} ədəd/gün`],
-                ['Təhlükəsizlik Stoku (SS)', `${formatNumber(selectedRow.safetyStockQty, 1)} ədəd (SL ${serviceLevel}%)`],
-                ['Yenidən Sifariş Nöqtəsi (ROP)', `${formatNumber(selectedRow.ropQty, 1)} ədəd (LT ${leadTimeDays}g)`],
-                ['Hədəf Stok (OUTL)', `${formatNumber(selectedRow.targetStockQty, 1)} ədəd (${targetDays}g + ${leadTimeDays}g + SS)`],
-                ['Mövcud Effektiv Stok', `${formatNumber(selectedRow.effectiveStock, 1)} ədəd (Stok ${selectedRow.stockQty} + Açıq ${selectedRow.openOrder5dQty})`],
+                ['Satış Günləri (30G / 90G) · Promo 1İl', `${selectedRow.sellingDays30}g / ${selectedRow.sellingDays90}g · ${selectedRow.promoDays365 || 0}g promo`],
+                ['Təmiz Baza Gündəlik', `${formatNumber(selectedRow.baseDaily || selectedRow.dailySales, 2)} ədəd/gün`],
+                ['Dövr Bölgüsü (Adi + Promo)', `${selectedRow.effRegularDays || targetDays + leadTimeDays}g adi + ${selectedRow.effPromoDays || 0}g promo`],
+                ['Promo Lift & Mənbəyi', selectedRow.effPromoDays > 0 ? `+${selectedRow.appliedLiftPct}% (${selectedRow.liftSource})` : 'Adi dövr (0%)'],
+                ['3-Aylıq Backtest (Dəqiqlik / Bias)', `${selectedRow.accuracyPct}% (Bias: ${selectedRow.biasPct > 0 ? '+' : ''}${selectedRow.biasPct || 0}%)`],
+                ['Təhlükəsizlik Stoku (SS · Real σ·√L)', `${formatNumber(selectedRow.safetyStockQty, 1)} ədəd (SL ${serviceLevel}%)`],
+                ['Min. Vitrin Stoku', `${formatNumber(selectedRow.minDisplayQty || 0, 0)} ədəd`],
+                ['Hədəf Stok (OUTL)', `${formatNumber(selectedRow.targetStockQty, 1)} ədəd`],
+                ['Effektiv Stok (Stok + 30G Açıq)', `${formatNumber(selectedRow.effectiveStock, 1)} ədəd (${selectedRow.stockQty} + ${selectedRow.openOrder5dQty})`],
                 ['Net Sifariş Ehtiyacı', `${formatNumber(Math.max(0, selectedRow.targetStockQty - selectedRow.effectiveStock), 1)} ədəd`],
                 ['Tövsiyə Olunan Sifariş', `${selectedRow.orderBoxes} qutu × ${selectedRow.boxSize} = ${formatNumber(selectedRow.orderQty, 0)} ədəd (${formatCurrency(selectedRow.orderAmount, 2)})`],
                 ['Sifarişdən Sonra Örtük', `${selectedRow.postOrderDays >= 999 ? '∞' : `${selectedRow.postOrderDays} gün`}`]
